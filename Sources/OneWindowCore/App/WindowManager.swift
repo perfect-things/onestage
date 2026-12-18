@@ -37,6 +37,10 @@ final class WindowManager {
     private var releaseWatch: Timer?
     /// The next check of the active window's frame after a correction.
     private var pendingCheck: DispatchWorkItem?
+    /// The window the last click switch left (debug hook "prev").
+    private var lastOutgoing: UInt32?
+    /// Window IDs seen by the last `windowsChanged`, to spot new ones.
+    private var knownIDs = Set<UInt32>()
 
     private static func nearlyEqual(_ a: CGRect, _ b: CGRect) -> Bool {
         abs(a.minX - b.minX) <= 2 && abs(a.minY - b.minY) <= 2 && abs(a.width - b.width) <= 2 && abs(a.height - b.height) <= 2
@@ -77,11 +81,13 @@ final class WindowManager {
             // saved there at fixed moments of the switch (to judge the animation by its look).
             DistributedNotificationCenter.default().addObserver(forName: .init("dev.onewindow.debug.switch"), object: nil, queue: .main) { [weak self] n in
                 let parts = (n.object as? String)?.split(separator: "|", maxSplits: 1).map(String.init) ?? []
-                let index = parts.first.flatMap(Int.init)
+                let index = parts.first == "prev" ? 0 : parts.first.flatMap(Int.init)
                 let shotDir = parts.count > 1 ? parts[1] : nil
                 MainActor.assumeIsolated {
                     guard let self, let index else { return }
                     if let shotDir { DebugShots.schedule(into: shotDir, at: [0.4, 0.47, 0.53, 0.6, 0.68, 0.8]) }
+                    // "prev": the window the last switch left (its tile is still filling).
+                    if index == 0, let prev = self.lastOutgoing { self.activate(prev); return }
                     let ordered = self.sidebar.orderedIDs
                     guard ordered.indices.contains(index - 1) else { return }
                     self.activate(ordered[index - 1])
@@ -97,6 +103,7 @@ final class WindowManager {
         guard !running else { return }
         running = true
         tracker.start()
+        knownIDs = Set(tracker.windows.keys)
         activeID = tracker.focusedWindowID() ?? tracker.windows.values.first(where: \.isVisible)?.windowID
         // Nothing on screen (every window hidden or minimized, e.g. after a crash of ours):
         // bring one back rather than show an empty main area.
@@ -154,6 +161,8 @@ final class WindowManager {
         let incomingImage = picture(id)
         let incomingFrom = sidebar.tileFrame(id, fitting: incomingImage.map { CGSize(width: $0.width, height: $0.height) })
         let outgoing = activeID.flatMap { tracker.windows[$0] }
+        lastOutgoing = outgoing?.windowID
+        perfLog.notice("click on \(id) (\(w.appName, privacy: .public)), leaving \(outgoing?.windowID ?? 0)")
         // Model + sidebar, no window touched yet; tiles slide to their new places.
         beginSwitch(to: id, springSpeed: duration > 0 ? store.settings.animationSpeed.speed : nil)
 
@@ -315,12 +324,15 @@ final class WindowManager {
         guard w.windowID != activeID else { return }
         let activePID = activeID.flatMap { tracker.windows[$0]?.pid }
         // Finder is never hidden: it owns the Desktop (stage-manager learned the same).
-        if w.pid == activePID || w.isOwn || w.bundleID == "com.apple.finder" {
+        // Menu-bar (agent) apps can't be hidden: macOS ignores hide() for them, so their
+        // windows (Wicher's Settings) are minimized like any single window.
+        let app = NSRunningApplication(processIdentifier: w.pid)
+        if w.pid == activePID || w.isOwn || w.bundleID == "com.apple.finder" || app?.activationPolicy != .regular {
             w.putAway()
             tracker.markPutAway(w.windowID)
             putAwayByUs.insert(w.windowID)
         } else {
-            NSRunningApplication(processIdentifier: w.pid)?.hide()
+            app?.hide()
             tracker.markAppHidden(w.pid)
             hiddenByUs.insert(w.pid)
         }
@@ -333,6 +345,21 @@ final class WindowManager {
     }
 
     private func windowsChanged() {
+        // A window that just appeared and has focus (a newly launched app's first window, whose
+        // focus notice came before we could see it) becomes the active one.
+        let current = Set(tracker.windows.keys)
+        let appeared = current.subtracting(knownIDs)
+        knownIDs = current
+        // Some apps (Safari) report no focused window yet while they start, so any new visible
+        // window of the frontmost app counts, the focused one first.
+        if !appeared.isEmpty, let front = NSWorkspace.shared.frontmostApplication?.processIdentifier {
+            let fresh = appeared.compactMap { tracker.windows[$0] }.filter { $0.pid == front && $0.isVisible }
+            let focusedID = tracker.focusedWindowID()
+            if let pick = fresh.first(where: { $0.windowID == focusedID }) ?? fresh.first, pick.windowID != activeID {
+                self.focused(pick.windowID)
+                return
+            }
+        }
         // The user closed, minimized or hid the active window: follow focus if it landed on a
         // managed window, else bring back the most recently used one (Stage Manager does the same).
         if let id = activeID, tracker.windows[id]?.isVisible != true, Date().timeIntervalSince(shownAt) > 1.5 {
@@ -418,11 +445,12 @@ final class WindowManager {
             tracker.setKnownFrame(id, live)
             return
         }
+        // Set before the frame: our own windows report the change synchronously.
+        let item = DispatchWorkItem { [weak self] in self?.reconcile(id, check: check + 1) }
+        pendingCheck = item
         w.setFrame(target)
         tracker.setKnownFrame(id, target)
         perfLog.notice("put the active window back in the main area (check \(check), was \(String(describing: live), privacy: .public))")
-        let item = DispatchWorkItem { [weak self] in self?.reconcile(id, check: check + 1) }
-        pendingCheck = item
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.checkDelays[check], execute: item)
     }
 

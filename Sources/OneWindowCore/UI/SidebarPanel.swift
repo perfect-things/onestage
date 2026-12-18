@@ -40,6 +40,10 @@ final class SidebarPanel {
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
         panel.isMovable = false
+        // A transparent window lets clicks through wherever its pixels are clear, e.g. a tile
+        // whose picture is hidden while a flying picture lands in it: those clicks went to the
+        // desktop. Set explicitly, the whole panel takes them.
+        panel.ignoresMouseEvents = false
 
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true

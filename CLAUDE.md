@@ -30,7 +30,7 @@ swift test                # unit tests (OneWindowCoreTests, Swift Testing)
   so the gate offers a relaunch.
 - `App/WindowManager`: the orchestrator. The active window is placed in the content area. Every
   other managed window is put away: its app is hidden, or, if it belongs to the active window's
-  app (macOS can't hide a single window), it is minimized. No backdrop, and nothing is stacked
+  app (macOS can't hide a single window), it is minimized; so are windows of menu-bar (accessory) apps, which macOS won't hide. No backdrop, and nothing is stacked
   behind the active window (the user's call). What OneWindow hid or minimized is restored on
   Pause and on Quit. `SidebarPanel` floats above everything.
 - **Switching must feel instant** (the user's hard requirement; measured about 70 ms click to
@@ -54,6 +54,8 @@ swift test                # unit tests (OneWindowCoreTests, Swift Testing)
     each press itself and calls the tile directly. Don't move tile clicks back into `mouseDown`.
     It hit-tests against `destinations`, not the tile views: a view that slid (or is sliding)
     can report a stale frame, which sent clicks to the mirrored tile.
+    The panel sets `ignoresMouseEvents = false` explicitly: a transparent window otherwise lets
+    clicks through its clear pixels, and a tile whose picture is hidden during a flight is clear.
   - The switch animation (`SwitchAnimator`) uses Apple's spring (stiffness 289, damping 34, as
     measured by eugene-tea/stage-manager). The incoming window is held back until about 60 % of the
     settle time, then shown under its picture, and the overlay is removed 80 ms later.
@@ -66,7 +68,7 @@ swift test                # unit tests (OneWindowCoreTests, Swift Testing)
     slides, its view reports its *old* frame, so flights aim at `SidebarPanel.destinations`.
   - Judge animations by their look, not their logs. With
     `defaults write dev.onewindow.app debugHooks -bool true`, post the distributed notification
-    `dev.onewindow.debug.switch` with object `"N"` (the N-th tile) or `"N|/dir"` (also saves
+    `dev.onewindow.debug.switch` with object `"N"` (the N-th tile) or `"prev"` (the window the last switch left; the sandboxed shell can't post it) or `"N|/dir"` (also saves
     full-display screenshots during the switch into /dir).
   - Timings: `log stream --predicate 'subsystem == "dev.onewindow"'`.
 - `Windows/WindowTracker`: lists the windows `WindowFilter` accepts on the current Space:
@@ -95,7 +97,16 @@ swift test                # unit tests (OneWindowCoreTests, Swift Testing)
   zoom, tiling and app-initiated moves. Electron apps apply a resize asynchronously and can undo
   the correction, so it is re-checked after 0.2, 0.3, 0.4, 0.5 and 0.6 s and redone until it holds;
   notifications during that run are left to the checks. Frames within 2 pt count as placed
-  (Finder settles at 1009 of 1010).
+  (Finder settles at 1009 of 1010). OneWindow's own windows report moves and resizes through AppKit
+  (`didMove`/`didResize`), not AX.
+- A launching app refuses AX observer registration (`cannotComplete`) until it is ready. The failed
+  observer is dropped and retried every 0.3 s (up to ~12 s); keeping it left the app unwatched for
+  good. Once a retried registration succeeds the app is rescanned (at 0.5 and 1.5 s): windows it
+  made meanwhile sent no notice. A newly listed visible window of the frontmost app becomes active
+  (`windowsChanged`), the focused one first: Safari reports no focused window while it starts.
+- Menu-bar (agent) apps' windows, like Wicher's Settings, can come to the front without their app
+  becoming frontmost (the menu bar keeps the previous app). A focus notice from a non-frontmost app
+  counts when its focused window is managed and is the topmost layer-0 window on screen.
   This is the "Keep maximised" setting (Main Window, on by default). Off, it works like
   eugene-tea/stage-manager: the window keeps its own frame (`knownFrame` follows the user's moves)
   and is only moved or shrunk into the main area when OneWindow places it (`LayoutEngine.fit`).

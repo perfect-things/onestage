@@ -148,6 +148,8 @@ final class WindowTracker {
     private var pendingPIDs = Set<pid_t>()
     private var pendingFull = false
     private var refreshScheduled = false
+    /// Observer registrations retried per app while it finishes launching.
+    private var observeRetries: [pid_t: Int] = [:]
     private let ownPID = ProcessInfo.processInfo.processIdentifier
 
     func start() {
@@ -179,11 +181,22 @@ final class WindowTracker {
                 }
             }
         }
+        // Our own windows' moves and resizes (AX doesn't report our process).
+        for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
+            own.addObserver(forName: name, object: nil, queue: .main) { [weak self] n in
+                nonisolated(unsafe) let object = n.object
+                MainActor.assumeIsolated {
+                    guard let win = object as? NSWindow, !(win is NSPanel), let self else { return }
+                    guard let wid = UInt32(exactly: win.windowNumber) else { return }  // -1 before it is on screen
+                    if self.windows[wid] != nil { self.onGeometryChange?(wid) }
+                }
+            }
+        }
         own.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { [weak self] n in
             nonisolated(unsafe) let object = n.object
             MainActor.assumeIsolated {
                 guard let win = object as? NSWindow, !(win is NSPanel), let self else { return }
-                let wid = UInt32(win.windowNumber)
+                guard let wid = UInt32(exactly: win.windowNumber) else { return }  // -1 before it is on screen
                 if self.windows[wid] == nil { self.refresh(pids: [self.ownPID]) }
                 if self.windows[wid] != nil { self.onFocus?(wid) }
             }
@@ -224,6 +237,13 @@ final class WindowTracker {
         guard let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != ownPID,
               let el: AXUIElement = AX.value(AX.app(app.processIdentifier), kAXFocusedWindowAttribute) else { return nil }
         return id(for: el, pid: app.processIdentifier).flatMap { windows[$0] != nil ? $0 : nil }
+    }
+
+    /// The frontmost normal (layer 0) window on screen, ours included.
+    static func topmostWindowID() -> UInt32? {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+        else { return nil }
+        return list.first { ($0[kCGWindowLayer as String] as? Int) == 0 }?[kCGWindowNumber as String] as? UInt32
     }
 
     // MARK: - Enumeration
@@ -333,7 +353,7 @@ final class WindowTracker {
         var result: [UInt32: ManagedWindow] = [:]
         for win in NSApp.windows where !(win is NSPanel) && win.styleMask.contains(.titled) && win.windowNumber > 0
             && (win.isVisible || win.isMiniaturized || OwnWindows.putAway.contains(win.windowNumber)) {
-            let wid = UInt32(win.windowNumber)
+            let wid = UInt32(win.windowNumber)   // > 0, checked above
             var w = windows[wid] ?? ManagedWindow(windowID: wid, pid: ownPID, bundleID: Bundle.main.bundleIdentifier,
                                                   appName: "OneWindow", title: "", handle: .own(win.windowNumber),
                                                   isResizable: true)
@@ -405,7 +425,24 @@ final class WindowTracker {
         var obs: AXObserver?
         guard AXObserverCreate(pid, callback, &obs) == .success, let obs else { return }
         let app = AX.app(pid), refcon = Unmanaged.passUnretained(self).toOpaque()
-        for n in Self.notifications { AXObserverAddNotification(obs, app, n as CFString, refcon) }
+        let errors = Self.notifications.map { AXObserverAddNotification(obs, app, $0 as CFString, refcon) }
+        // An app that is still launching refuses every registration (cannotComplete). Keeping
+        // that observer would leave the app unwatched for good (its first window never seen), so
+        // drop it and try again shortly.
+        if errors.contains(.cannotComplete) {
+            let tries = observeRetries[pid, default: 0] + 1
+            observeRetries[pid] = tries
+            if tries <= 40 {   // ~12 s
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.scheduleRefresh(pid: pid) }
+            }
+            return
+        }
+        // Watched only now: windows it created meanwhile sent no notice, so look again.
+        if observeRetries.removeValue(forKey: pid) != nil {
+            for delay in [0.5, 1.5] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.scheduleRefresh(pid: pid) }
+            }
+        }
         CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .defaultMode)
         observers[pid] = obs
     }
@@ -413,7 +450,7 @@ final class WindowTracker {
     private func handle(_ name: String, pid: pid_t, window: CGWindowID?) {
         switch name {
         case kAXFocusedWindowChangedNotification, kAXMainWindowChangedNotification:
-            focusedWindowMayHaveChanged()
+            focusedWindowMayHaveChanged(notifiedBy: pid)
         case kAXWindowMovedNotification, kAXWindowResizedNotification:
             // Geometry only: no rescan. The manager keeps the active window in the main area.
             if let window, windows[window] != nil { onGeometryChange?(window) }
@@ -422,7 +459,17 @@ final class WindowTracker {
         }
     }
 
-    private func focusedWindowMayHaveChanged() {
+    private func focusedWindowMayHaveChanged(notifiedBy pid: pid_t? = nil) {
+        // A menu-bar app's window (Wicher's Settings) can come to the front without its app
+        // becoming frontmost: the menu bar keeps showing the previous app. It counts when the app's
+        // focused window is a managed one and is the topmost normal window on screen.
+        if let pid, pid > 0, pid != ownPID, pid != NSWorkspace.shared.frontmostApplication?.processIdentifier {
+            guard let el: AXUIElement = AX.value(AX.app(pid), kAXFocusedWindowAttribute),
+                  let id = id(for: el, pid: pid), Self.topmostWindowID() == id else { return }
+            if windows[id] == nil { refresh(pids: [pid]) }   // just opened
+            if windows[id] != nil { onFocus?(id) }
+            return
+        }
         // A just-created window may not be in the list yet: rescan the front app if unknown.
         if let id = focusedWindowID() { onFocus?(id); return }
         if let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier { refresh(pids: [pid]) }
