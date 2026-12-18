@@ -42,6 +42,8 @@ final class WindowManager {
     /// Window IDs seen by the last `windowsChanged`, to spot new ones.
     private var knownIDs = Set<UInt32>()
     nonisolated(unsafe) private var desktopClicks: Any?
+    /// The window the last fold put away, restored by the next click on the desktop.
+    private var foldedID: UInt32?
 
     private static func nearlyEqual(_ a: CGRect, _ b: CGRect) -> Bool {
         abs(a.minX - b.minX) <= 2 && abs(a.minY - b.minY) <= 2 && abs(a.width - b.width) <= 2 && abs(a.height - b.height) <= 2
@@ -235,8 +237,15 @@ final class WindowManager {
 
     /// Desktop shown: the active window folds into its tile (animated) and is put away; no window
     /// is active until the user picks one. Finder gets the focus, as for a desktop click.
+    ///
+    /// A second click with nothing active brings the folded window back (Stage Manager does too).
     private func fold() {
-        guard running, let id = activeID, let w = tracker.windows[id] else { return }
+        guard running else { return }
+        if activeID == nil {
+            if let back = foldedID, tracker.windows[back] != nil { activate(back) }
+            return
+        }
+        guard let id = activeID, let w = tracker.windows[id] else { return }
         let t0 = ContinuousClock.now
         animator.clear()
         pendingShow?.cancel()
@@ -248,6 +257,7 @@ final class WindowManager {
         let from = w.knownFrame
         if store.settings.ordering == .stageManager { stripOrder = WindowSorting.fold(id, in: stripOrder) }
         activeID = nil
+        foldedID = id
         let speed = store.settings.animationSpeed.speed
         relayoutSidebar(springSpeed: speed > 0 ? speed : nil)
         if let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first {
@@ -301,6 +311,7 @@ final class WindowManager {
             stripOrder = WindowSorting.swapIn(activeID, for: id, in: stripOrder)
         }
         activeID = id
+        foldedID = nil
         shownAt = Date()
         tracker.markShown(id)
         if let pid = tracker.windows[id]?.pid { hiddenByUs.remove(pid) }
@@ -584,8 +595,8 @@ extension Duration {
     }
 }
 
-/// Whether a screen point (AppKit coordinates) is on the desktop: the topmost window there is
-/// Finder's desktop (wallpaper or icons), below every normal window.
+/// Whether a screen point (AppKit coordinates) is on the bare desktop: the topmost window there
+/// is Finder's desktop, below every normal window, and the point isn't on an icon.
 @MainActor enum DesktopHit {
     static func isDesktop(at point: NSPoint) -> Bool {
         let ax = ScreenGeometry.toAX(CGRect(origin: point, size: .zero)).origin
@@ -596,19 +607,20 @@ extension Duration {
             let layer = info[kCGWindowLayer as String] as? Int ?? 0
             // The Dock keeps a transparent full-screen window above everything: not a target.
             if layer > 0, let screen = ScreenGeometry.primary, r.size == screen.frame.size { continue }
-            return layer < 0 && (info[kCGWindowOwnerName as String] as? String) == "Finder" && !isOnDock(ax)
+            return layer < 0 && (info[kCGWindowOwnerName as String] as? String) == "Finder" && isWallpaper(ax)
         }
         return false
     }
 
-    /// The Dock's window spans the screen, so it is skipped above; whether the point is on one of
-    /// its icons comes from AX: the element there belongs to the Dock.
-    private static func isOnDock(_ ax: CGPoint) -> Bool {
+    /// The bare wallpaper, from AX: Finder's desktop group (subrole AXDesktop). Desktop icons
+    /// (their image and label) and Dock icons, which the Dock's full-screen window hides from the
+    /// window list above, are other elements.
+    private static func isWallpaper(_ ax: CGPoint) -> Bool {
         var element: AXUIElement?
         guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(ax.x), Float(ax.y), &element) == .success,
               let element else { return false }
-        var pid: pid_t = 0
-        AXUIElementGetPid(element, &pid)
-        return NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == "com.apple.dock"
+        var subrole: CFTypeRef?
+        AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &subrole)
+        return subrole as? String == "AXDesktop"
     }
 }

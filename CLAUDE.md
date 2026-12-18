@@ -71,12 +71,12 @@ swift test                # unit tests (OneWindowCoreTests, Swift Testing)
     `dev.onewindow.debug.switch` with object `"N"` (the N-th tile) or `"prev"` (the window the last switch left; the sandboxed shell can't post it) or `"N|/dir"` (also saves
     full-display screenshots during the switch into /dir).
   - Timings: `log stream --predicate 'subsystem == "dev.onewindow"'`.
-- Folding (like Stage Manager's click on the wallpaper): a click on the desktop (a global
+- Folding (like Stage Manager's click on the wallpaper): a click on the bare desktop (a global
   mouse-down monitor; `DesktopHit` checks the topmost window under the point is Finder's
-  desktop, skipping the Dock's transparent full-screen window; AX then rules out the Dock's
-  icons, which that window hides) or on the sidebar's empty space
+  desktop, skipping the Dock's transparent full-screen window, and AX says the element there is
+  the wallpaper (subrole `AXDesktop`), not a desktop or Dock icon) or on the sidebar's empty space
   folds the active window into its tile (`WindowManager.fold`). No window is active then, and
-  Finder gets the focus.
+  Finder gets the focus. Another such click brings the folded window back (`foldedID`).
 - `Windows/WindowTracker`: lists the windows `WindowFilter` accepts on the current Space:
   standard windows of every non-prohibited app (so menu-bar apps' Settings count), minimized
   ones, and windows of hidden apps (their subrole reads `AXDialog` while hidden, so a size floor
