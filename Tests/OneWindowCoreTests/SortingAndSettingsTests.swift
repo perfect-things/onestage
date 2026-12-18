@@ -36,6 +36,11 @@ struct W: SortableWindow {
         #expect(WindowSorting.swapIn(nil, for: 3, in: [2, 3, 4]) == [2, 4])
     }
 
+
+    @Test func foldPutsTheWindowOnTop() {
+        #expect(WindowSorting.fold(3, in: [1, 2]) == [3, 1, 2])
+        #expect(WindowSorting.fold(2, in: [1, 2]) == [2, 1])
+    }
 }
 
 @Suite struct SettingsTests {

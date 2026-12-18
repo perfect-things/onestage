@@ -35,6 +35,11 @@ public enum WindowSorting {
         }
     }
 
+    /// The active window folded into the strip (desktop shown): it goes to the top.
+    public static func fold(_ id: UInt32, in order: [UInt32]) -> [UInt32] {
+        [id] + order.filter { $0 != id }
+    }
+
     /// Stage Manager's rule for a switch: the window left (`outgoing`) takes the slot of the one
     /// clicked (`incoming`); if the clicked one had no slot, the left one goes to the top.
     public static func swapIn(_ outgoing: UInt32?, for incoming: UInt32, in order: [UInt32]) -> [UInt32] {

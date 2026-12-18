@@ -19,6 +19,10 @@ final class SidebarPanel {
     var onHover: ((UInt32) -> Void)?
     /// Called when the pointer enters the sidebar: a switch is likely.
     var onPointerEnter: (() -> Void)?
+    /// Called on a press on the sidebar's empty space (not on a tile).
+    var onEmptyClick: (() -> Void)? {
+        didSet { (panel as? SidebarNSPanel)?.onEmptyPress = onEmptyClick }
+    }
 
     private let panel: NSPanel
     private let scroll = NSScrollView()
@@ -156,6 +160,7 @@ private final class FlippedView: NSView { override var isFlipped: Bool { true } 
 private final class SidebarNSPanel: NSPanel {
     /// The tile under a point in window coordinates.
     var tileAt: ((NSPoint) -> TileView?)?
+    var onEmptyPress: (() -> Void)?
 
     override func sendEvent(_ event: NSEvent) {
         // Hit-test against where tiles are going, not their views: a sliding tile's view still
@@ -164,6 +169,8 @@ private final class SidebarNSPanel: NSPanel {
             tile.press()
             return
         }
+        // A press on the sidebar's empty space is like a click on the desktop.
+        if event.type == .leftMouseDown { onEmptyPress?(); return }
         super.sendEvent(event)
     }
 }

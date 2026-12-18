@@ -41,6 +41,7 @@ final class WindowManager {
     private var lastOutgoing: UInt32?
     /// Window IDs seen by the last `windowsChanged`, to spot new ones.
     private var knownIDs = Set<UInt32>()
+    nonisolated(unsafe) private var desktopClicks: Any?
 
     private static func nearlyEqual(_ a: CGRect, _ b: CGRect) -> Bool {
         abs(a.minX - b.minX) <= 2 && abs(a.minY - b.minY) <= 2 && abs(a.width - b.width) <= 2 && abs(a.height - b.height) <= 2
@@ -65,6 +66,16 @@ final class WindowManager {
             sidebar.setThumbnail(id, thumbnails.cache[id]?.layerContents)
         }
         sidebar.onClick = { [weak self] id in self?.activate(id) }
+        sidebar.onEmptyClick = { [weak self] in self?.fold() }
+        // A click on the desktop (wallpaper or icons) folds the active window, like Stage Manager.
+        // Clicks in other apps only reach a global monitor; ours (the sidebar) come above.
+        desktopClicks = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { [weak self] _ in
+            let point = NSEvent.mouseLocation
+            MainActor.assumeIsolated {
+                guard let self, self.running, DesktopHit.isDesktop(at: point) else { return }
+                self.fold()
+            }
+        }
         sidebar.onHover = { [weak self] id in self?.hovered(id) }
         // A switch is likely: make sure the active window's picture is current, so the switch
         // can animate it at once (borrowed from eugene-tea/stage-manager's "switch likely").
@@ -220,6 +231,46 @@ final class WindowManager {
         }
         pendingShow = show
         DispatchQueue.main.asyncAfter(deadline: .now() + handover.show, execute: show)
+    }
+
+    /// Desktop shown: the active window folds into its tile (animated) and is put away; no window
+    /// is active until the user picks one. Finder gets the focus, as for a desktop click.
+    private func fold() {
+        guard running, let id = activeID, let w = tracker.windows[id] else { return }
+        let t0 = ContinuousClock.now
+        animator.clear()
+        pendingShow?.cancel()
+        sidebar.revealAllTiles()
+        // Hiding the app hands focus to the next one, whose window would then become active:
+        // ignore focus reports for a moment (no window is "clicked").
+        clicked = (0, t0)
+        let image = picture(id)
+        let from = w.knownFrame
+        if store.settings.ordering == .stageManager { stripOrder = WindowSorting.fold(id, in: stripOrder) }
+        activeID = nil
+        let speed = store.settings.animationSpeed.speed
+        relayoutSidebar(springSpeed: speed > 0 ? speed : nil)
+        if let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first {
+            SelfActivation.activate()
+            finder.activate(from: .current)
+        }
+        if speed > 0, let image, let from, w.isVisible,
+           let to = sidebar.tileFrame(id, fitting: CGSize(width: image.width, height: image.height)) {
+            sidebar.setTileHidden(id, true)
+            animator.play([.init(image: image, from: from, to: to, fromRadius: 0, toRadius: SidebarPanel.tileCornerRadius,
+                                 fromShadow: 0.35, toShadow: 0)], speed: speed) {}
+            let done = SwitchAnimator.handover(speed: speed).done
+            DispatchQueue.main.asyncAfter(deadline: .now() + done) { [weak self] in
+                guard let self, activeID == nil else { return }
+                CATransaction.begin()
+                sidebar.setTileHidden(id, false)
+                animator.clear()
+                CATransaction.commit()
+            }
+        }
+        putAway(w)
+        perfLog.notice("folded the active window in \((ContinuousClock.now - t0).ms) ms")
+        Task { await thumbnails.refresh(id, ifOlderThan: ThumbnailService.fresh) }
     }
 
     /// Focus changed by any means (⌘Tab, Dock, an app raising itself, our own activate).
@@ -530,5 +581,34 @@ extension Duration {
                 CGImageDestinationFinalize(dest)
             }
         }
+    }
+}
+
+/// Whether a screen point (AppKit coordinates) is on the desktop: the topmost window there is
+/// Finder's desktop (wallpaper or icons), below every normal window.
+@MainActor enum DesktopHit {
+    static func isDesktop(at point: NSPoint) -> Bool {
+        let ax = ScreenGeometry.toAX(CGRect(origin: point, size: .zero)).origin
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else { return false }
+        for info in list {
+            guard let b = info[kCGWindowBounds as String] as? NSDictionary, let r = CGRect(dictionaryRepresentation: b),
+                  r.contains(ax), (info[kCGWindowAlpha as String] as? Double ?? 1) > 0 else { continue }
+            let layer = info[kCGWindowLayer as String] as? Int ?? 0
+            // The Dock keeps a transparent full-screen window above everything: not a target.
+            if layer > 0, let screen = ScreenGeometry.primary, r.size == screen.frame.size { continue }
+            return layer < 0 && (info[kCGWindowOwnerName as String] as? String) == "Finder" && !isOnDock(ax)
+        }
+        return false
+    }
+
+    /// The Dock's window spans the screen, so it is skipped above; whether the point is on one of
+    /// its icons comes from AX: the element there belongs to the Dock.
+    private static func isOnDock(_ ax: CGPoint) -> Bool {
+        var element: AXUIElement?
+        guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(ax.x), Float(ax.y), &element) == .success,
+              let element else { return false }
+        var pid: pid_t = 0
+        AXUIElementGetPid(element, &pid)
+        return NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == "com.apple.dock"
     }
 }
