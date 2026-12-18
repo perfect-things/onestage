@@ -20,9 +20,10 @@ final class SettingsWindow {
             w.setContentSize(NSSize(width: 560, height: 620))
             w.center()
             w.setFrameAutosaveName("OneWindowSettings")
+            w.animationBehavior = .none   // switching to it must be instant
             window = w
         }
-        NSApp.activate()
+        SelfActivation.activate()
         window?.makeKeyAndOrderFront(nil)
     }
 }

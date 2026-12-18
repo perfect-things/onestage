@@ -13,7 +13,7 @@ Raw logs are in `spikes/out/`.
 
 ## TL;DR
 - **The spec is buildable.** These all worked: listing windows, moving and resizing them with AX, live thumbnails, and un-fullscreening.
-- **Adopted model (after review):** inactive windows sit **covered behind the active window** and may go stale. Each one's thumbnail is cached when it is deactivated and refreshed once on hover. Live fps modes are optional settings.
+- **Adopted model (revised after the scaffold):** inactive windows are **hidden (their app is hidden) or minimized** (when they share the active window's app). Nothing is stacked behind the active window and there is no backdrop. Thumbnails are taken before a window is put away. Hidden and minimized windows can't be captured, so hover refresh and live modes only matter for on-screen windows.
   - Measured: a fully covered window stops updating within 5–10 s (Safari video, Safari canvas, a plain AppKit app). Minimizing it or hiding its app stops capture immediately.
   - A one-shot snapshot of a covered window always succeeds, but the content is frozen. Safari video comes back black.
   - Off-screen "parking" (leaving a 1 px sliver visible) kept windows live. It was measured, then **rejected as a hack**.
@@ -68,7 +68,7 @@ Each test captured at 30 fps and measured distinct fps, either over 60 s (`occlu
 
 When a window is moved off-screen through AX, AppKit clamps it: x can go to the last pixel column, but the title bar must stay on screen vertically. A parked window therefore shows a strip **1 px wide × about 100 px tall** in the bottom-right corner. Even that strip keeps the app rendering. A covered window is "occluded" and gets throttled by the app and the system. AX calls take 0.3–27 ms each.
 
-**Parking: measured, then rejected.** Parking windows at the screen edge with a 1 px sliver keeps them live, but the user rejected it as a hack. **Adopted:** every managed window is moved into the content area, and inactive ones stay covered by the active one and go stale. Thumbnails are cached when a window is deactivated and refreshed on hover (see Decisions). When the active window is non-resizable, a backdrop panel is ordered directly below it.
+**Parking: measured, then rejected.** Parking windows at the screen edge with a 1 px sliver keeps them live, but the user rejected it as a hack. **Adopted (revised):** inactive windows are hidden (their app) or minimized (same app as the active window). The interim "covered behind the active window, with a backdrop below fixed-size windows" model was built and then rejected.
 
 **Not tested:** Dock clicks and ⌘Tab. ⌘Tab brings forward **all** of an app's windows, so OneWindow must notice activations and restore the stacking order.
 
@@ -119,7 +119,7 @@ Self-signed dev identity (done), window enumeration and filtering, Space members
 1. Windows from other Spaces: wanted. Drop from the MVP if costly. Wicher already detects them, so this is integration work, not research.
 2. Thumbnails: the default mode keeps the last captured thumbnail and refreshes it once on hover. Live Low and Smooth fps modes are available in Settings.
 3. If Stage Manager is on, OneWindow doesn't run. It tells the user, then waits for Stage Manager to be turned off, offers to turn it off, or quits.
-4. **No off-screen parking.** Inactive windows sit covered behind the active window and may go stale.
+4. **No off-screen parking.** Revised later: no covering either. Inactive windows are hidden or minimized.
 
 ### Follow-up checks for these decisions
 | Check | Result |

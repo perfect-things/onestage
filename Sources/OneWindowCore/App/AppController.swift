@@ -10,11 +10,24 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Diagnostics: `open -n OneWindow.app --args --dump-windows /path/out.txt` lists the windows
+        // the tracker would manage, then quits. Launched via `open` so the app's own grants apply.
+        let args = CommandLine.arguments
+        if let i = args.firstIndex(of: "--dump-windows"), i + 1 < args.count {
+            WindowTracker.dump(to: args[i + 1])
+            NSApp.terminate(nil)
+            return
+        }
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = NSImage(systemSymbolName: "rectangle.leadinghalf.inset.filled", accessibilityDescription: "OneWindow")
         statusItem = item
         rebuildMenu()
         gate.evaluate()
+    }
+
+    /// Put back the windows OneWindow hid or minimized.
+    func applicationWillTerminate(_ notification: Notification) {
+        manager.stop()
     }
 
     /// Reopening the app (Finder, Spotlight) opens Settings: there is no main window.

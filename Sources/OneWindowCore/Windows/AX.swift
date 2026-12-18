@@ -11,9 +11,12 @@ enum AX {
         return v as? T
     }
 
+    /// The app's windows. A busy app gets 0.25 s to answer so it can't stall a scan.
     static func windows(of pid: pid_t) -> (AXError, [AXUIElement]) {
         var v: CFTypeRef?
-        let e = AXUIElementCopyAttributeValue(app(pid), kAXWindowsAttribute as CFString, &v)
+        let a = app(pid)
+        AXUIElementSetMessagingTimeout(a, 0.25)
+        let e = AXUIElementCopyAttributeValue(a, kAXWindowsAttribute as CFString, &v)
         return (e, (v as? [AXUIElement]) ?? [])
     }
 

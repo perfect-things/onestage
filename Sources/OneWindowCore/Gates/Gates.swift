@@ -56,7 +56,7 @@ enum Permissions {
     }
 
     /// Grants are only picked up by a fresh process, so restart.
-    static func relaunch() {
+    @MainActor static func relaunch() {
         let path = Bundle.main.bundlePath
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/bin/sh")

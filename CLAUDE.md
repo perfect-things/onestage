@@ -28,19 +28,45 @@ swift test                # unit tests (OneWindowCoreTests, Swift Testing)
   control of other apps (27.3 "System & App Protection Override", **no system prompt**: the
   user adds the app in Settings) and Screen Recording. New grants only reach a fresh process,
   so the gate offers a relaunch.
-- `App/WindowManager`: the orchestrator. Every managed window is moved into the content area.
-  The active one is raised on top; inactive ones stay covered behind it and **may go stale**
-  (accepted, no off-screen tricks). A fixed-size active window gets `BackdropPanel` ordered
-  directly below it. `SidebarPanel` floats above everything.
-- `Windows/WindowTracker`: AX enumeration of standard, non-minimized windows on the current
-  Space, plus AX observers and NSWorkspace events. Windows are keyed by `CGWindowID` via the
+- `App/WindowManager`: the orchestrator. The active window is placed in the content area. Every
+  other managed window is put away: its app is hidden, or, if it belongs to the active window's
+  app (macOS can't hide a single window), it is minimized. No backdrop, and nothing is stacked
+  behind the active window (the user's call). What OneWindow hid or minimized is restored on
+  Pause and on Quit. `SidebarPanel` floats above everything.
+- **Switching must feel instant** (the user's hard requirement; measured about 70 ms click to
+  visible). The click path never waits: show, focus, place from the cached `knownFrame`, and
+  update the sidebar synchronously. Snapshotting and putting away the outgoing window happen
+  afterwards. Rules learned the hard way:
+  - Activation is cooperative on macOS 14+. Only the *active* app can activate another, and
+    sidebar clicks don't activate OneWindow. So `bringBack` first activates OneWindow
+    (`activate(ignoringOtherApps:)`, like Wicher), then `activate(from: .current)` on the target.
+    AX `kAXFrontmostAttribute` and a plain `activate()` from the background never took effect.
+  - Hiding the frontmost app sends focus to the next app (Finder). Wait until the target is
+    frontmost before hiding the outgoing app.
+  - Right after a click, the previous app still posts focus notifications. They are ignored for
+    0.7 s, or they would switch back.
+  - Cached hidden/minimized flags lag behind reality. `bringBack` and `putAway` act
+    unconditionally, since both are no-ops when there's nothing to undo.
+  - Never scan everything on the switch path. Rescans are per app, debounced 0.25 s, and agent
+    apps without a plausible window aren't asked (their helper processes time out on AX).
+  - Timings: `log stream --info --predicate 'subsystem == "dev.onewindow"'`.
+- `Windows/WindowTracker`: lists the windows `WindowFilter` accepts on the current Space:
+  standard windows of every non-prohibited app (so menu-bar apps' Settings count), minimized
+  ones, and windows of hidden apps (their subrole reads `AXDialog` while hidden, so a size floor
+  is used instead). OneWindow's own windows come from `NSApp.windows` and are driven with AppKit,
+  not AX. Debug with `open -n OneWindow.app --args --dump-windows /tmp/w.txt`, which lists
+  accepted and skipped windows and then quits. Windows are keyed by `CGWindowID` via the
   private `_AXUIElementGetWindow` (same as Wicher), with a frame-match fallback.
-- `Capture/ThumbnailService`: default mode takes a still on deactivation and about 0.6 s after
-  activation, and refreshes once on hover. A covered window can come back black (Safari video):
+- `Capture/ThumbnailService`: takes a still before a window is put away and about 0.6 s after
+  it becomes active. Hidden and minimized windows can't be captured, so hover refresh and live
+  modes only help with windows that are on screen. A covered window can come back black (Safari video):
   `FrameCheck` rejects near-black frames only. Live modes run one `SCStream` per visible tile.
 - `Layout/LayoutEngine`: pure geometry in AX coordinates (top-left origin). Unit-tested.
 - `Settings/`: `Settings` (Codable, decoded per field so new keys never reset old ones),
   `SettingsStore` (UserDefaults), and the SwiftUI Settings window.
+
+Done since the scaffold: minimized and hidden windows and menu-bar apps' Settings windows are listed;
+OneWindow's own Settings is managed too.
 
 Not done yet (TODOs in code): slide animation, drag-to-reorder, Dock badges (reuse Wicher's
 `DockBadges`), other Spaces, a "turn Stage Manager off for me" button (unverified whether

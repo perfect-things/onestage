@@ -1,0 +1,53 @@
+import CoreGraphics
+
+/// Which AX windows become sidebar entries. Pure, so it is unit-tested.
+///
+/// Rules follow Wicher's (`~/Projects/wicher`, `WindowEnumerator.scanApp` / `WindowAssembly`):
+/// - every app except `.prohibited` ones is scanned, so menu-bar apps' Settings windows count;
+/// - only standard windows: dialogs, sheets, floating panels, popovers and system dialogs are not
+///   windows you switch to; a missing subrole is treated as standard;
+/// - minimized windows and windows of hidden apps are kept. While its app is hidden, AppKit reports
+///   a normal window's subrole as `AXDialog` (seen on 27.3), so for hidden apps the subrole is
+///   ignored and Wicher's plausible-size floor (200×120) is used instead;
+/// - for agent (menu-bar) apps, which own many scratch and HUD windows, the window must also be
+///   plausibly sized and actually shown (on screen, or minimized).
+public enum WindowFilter {
+    public struct Candidate: Sendable {
+        public var subrole: String?
+        public var minimized: Bool
+        public var appIsRegular: Bool
+        public var appHidden: Bool
+        /// In the window server's on-screen list (current Space, not minimized, app not hidden).
+        public var onScreen: Bool
+        public var size: CGSize?
+        /// Layer of the window in CGWindowList, if known. Full-screen Spaces add non-zero-layer shims.
+        public var layer: Int?
+
+        public init(subrole: String?, minimized: Bool, appIsRegular: Bool, appHidden: Bool,
+                    onScreen: Bool, size: CGSize?, layer: Int? = 0) {
+            self.subrole = subrole; self.minimized = minimized; self.appIsRegular = appIsRegular
+            self.appHidden = appHidden; self.onScreen = onScreen; self.size = size; self.layer = layer
+        }
+    }
+
+    public static let standardSubrole = "AXStandardWindow"
+    /// Smallest size an agent app's window must have to count (rejects HUDs and icon caches).
+    public static let minAgentSize = CGSize(width: 160, height: 100)
+
+    /// Wicher's `isPlausibleWindow` floor, for windows whose subrole can't be trusted.
+    public static let minPlausibleSize = CGSize(width: 200, height: 120)
+
+    public static func accepts(_ c: Candidate) -> Bool {
+        if let layer = c.layer, layer != 0 { return false }
+        if c.appHidden {
+            guard let s = c.size else { return false }
+            return s.width >= minPlausibleSize.width && s.height >= minPlausibleSize.height
+        }
+        if let subrole = c.subrole, subrole != standardSubrole { return false }
+        if c.appIsRegular { return true }
+        // Agent apps: must be plausibly sized and shown. A window they closed but keep alive is
+        // neither on screen nor minimized.
+        if let s = c.size, s.width < minAgentSize.width || s.height < minAgentSize.height { return false }
+        return c.onScreen || c.minimized || c.appHidden
+    }
+}

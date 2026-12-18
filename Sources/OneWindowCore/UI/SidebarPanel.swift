@@ -6,6 +6,8 @@ struct TileModel {
     let title: String
     let icon: NSImage?
     let isActive: Bool
+    /// "Minimized" / "Hidden": the tile is dimmed and the note shown after the title.
+    let note: String?
 }
 
 /// The window strip: a borderless, non-activating glass panel with a scrollable column (or row) of tiles.
@@ -127,8 +129,13 @@ private final class TileView: NSView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    private var placeholder: CGImage?
+
     func configure(_ m: TileModel) {
-        label.stringValue = m.title
+        label.stringValue = m.note.map { "\(m.title) · \($0)" } ?? m.title
+        thumb.opacity = m.note == nil ? 1 : 0.55
+        var rect = CGRect(x: 0, y: 0, width: 64, height: 64)
+        placeholder = m.icon?.cgImage(forProposedRect: &rect, context: nil, hints: nil)
         icon.image = m.icon
         icon.isHidden = m.icon == nil
         layer?.borderWidth = m.isActive ? 3 : 0
@@ -137,9 +144,11 @@ private final class TileView: NSView {
         needsLayout = true
     }
 
+    /// `nil` (never captured, e.g. minimized before OneWindow started) shows the app icon instead.
     func setThumbnail(_ contents: Any?) {
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        thumb.contents = contents
+        thumb.contents = contents ?? placeholder
+        thumb.contentsGravity = contents == nil ? .center : .resizeAspect
         CATransaction.commit()
     }
 
