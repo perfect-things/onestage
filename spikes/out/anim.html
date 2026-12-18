@@ -1,0 +1,7 @@
+<!doctype html><html><body style="margin:0;background:#222">
+<canvas id=c width=900 height=600></canvas>
+<script>
+const c=document.getElementById('c'),x=c.getContext('2d');let n=0;
+function f(){n++;x.fillStyle=`hsl(${n%360},60%,60%)`;x.fillRect(0,0,900,600);x.fillStyle='#000';x.fillRect((n*7)%900,0,30,600);
+x.font='bold 60px monospace';x.fillText('rAF #'+n,40,320);requestAnimationFrame(f)}f();
+</script></body></html>

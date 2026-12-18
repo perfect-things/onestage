@@ -1,0 +1,6 @@
+OneWindow.app/
+.build/
+spikes/build/
+spikes/out/*.log
+spikes/out/*.mp4
+.DS_Store

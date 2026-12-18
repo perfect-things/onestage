@@ -1,0 +1,23 @@
+# capture fps=30 size=240, Ticker: 20 windows redrawing at 30fps
+baseline(no capture)         Ticker           cpu=  26.7%  mem=489M-
+baseline(no capture)         WindowServer     cpu=  30.4%  mem=1188M-
+baseline(no capture)         replayd          cpu=   0.1%  mem=12M
+capture n=5                  OneWindowSpike   cpu=   6.7%  mem=12M
+capture n=5                  Ticker           cpu=  27.5%  mem=501M+
+capture n=5                  WindowServer     cpu=  50.5%  mem=1207M-
+capture n=5                  replayd          cpu=   3.0%  mem=12M-
+started 5 streams in 243ms
+t=30s fps_total=151.0 per_window=30.2,30.2,30.2,30.2,30.2
+self: cpu_seconds=2.22 maxrss_MB=32
+capture n=10                 OneWindowSpike   cpu=   9.8%  mem=12M-
+capture n=10                 Ticker           cpu=  27.7%  mem=502M+
+capture n=10                 WindowServer     cpu=  72.9%  mem=1234M-
+capture n=10                 replayd          cpu=   4.8%  mem=12M-
+started 10 streams in 513ms
+t=30s fps_total=292.8 per_window=29.4,29.4,29.4,29.2,29.2,29.4,29.2,29.2,29.2,29.2
+self: cpu_seconds=3.27 maxrss_MB=32
+capture n=20                 OneWindowSpike   cpu=  16.4%  mem=13M-
+capture n=20                 Ticker           cpu=  27.1%  mem=541M+
+capture n=20                 WindowServer     cpu=  84.0%  mem=1303M+
+capture n=20                 replayd          cpu=   8.4%  mem=13M
+started 20 streams in 1226ms
