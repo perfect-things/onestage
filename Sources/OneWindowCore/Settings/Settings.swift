@@ -7,6 +7,12 @@ public struct Insets: Codable, Equatable, Sendable {
         self.top = top; self.left = left; self.bottom = bottom; self.right = right
     }
     public static func all(_ v: Double) -> Insets { Insets(top: v, left: v, bottom: v, right: v) }
+
+    /// Each edge clamped to `range`.
+    public func clamped(to range: ClosedRange<Double>) -> Insets {
+        func c(_ v: Double) -> Double { min(max(v, range.lowerBound), range.upperBound) }
+        return Insets(top: c(top), left: c(left), bottom: c(bottom), right: c(right))
+    }
 }
 
 public enum SidebarPosition: String, Codable, CaseIterable, Sendable {
@@ -15,82 +21,67 @@ public enum SidebarPosition: String, Codable, CaseIterable, Sendable {
 }
 
 public enum WindowOrdering: String, Codable, CaseIterable, Sendable {
-    case recent, alphabetical, manual
+    /// Like Apple's Stage Manager: the window you leave takes the slot of the one you clicked,
+    /// so no other tile moves; new windows go to the top.
+    case stageManager
+    case recent, alphabetical
 }
 
 public enum AnimationSpeed: String, Codable, CaseIterable, Sendable {
-    case off, fast, normal, slow
-    /// Duration of the swap animation in seconds; 0 means no animation.
-    public var duration: Double {
-        switch self { case .off: 0; case .fast: 0.18; case .normal: 0.3; case .slow: 0.6 }
-    }
-}
+    case slow, normal, fast, off
 
-/// How sidebar thumbnails are refreshed.
-public enum ThumbnailMode: String, Codable, CaseIterable, Sendable {
-    /// Keep the thumbnail taken when the window was last active; refresh once on hover. ~0% CPU at rest.
-    case hoverRefresh
-    /// Live, about 2 frames per second, visible tiles only.
-    case liveLow
-    /// Live, about 10 frames per second, visible tiles only.
-    case liveSmooth
-
-    public var liveFPS: Int? {
-        switch self { case .hoverRefresh: nil; case .liveLow: 2; case .liveSmooth: 10 }
+    /// Speed of the swap animation's spring relative to Apple's (1); 0 means no animation.
+    public var speed: Double {
+        switch self { case .off: 0; case .fast: 1.6; case .normal: 1; case .slow: 0.6 }
     }
+
+    /// Roughly how long the motion lasts, in seconds (0 when off).
+    public var duration: Double { speed > 0 ? 0.45 / speed : 0 }
 }
 
 /// Every user-configurable option. Persisted as one JSON blob in UserDefaults.
 public struct Settings: Codable, Equatable, Sendable {
+    // General
+    public var animationSpeed: AnimationSpeed = .normal
+    public var showMenuBarIcon: Bool = true
+
     // Sidebar
     public var sidebarPosition: SidebarPosition = .left
-    /// Width for a left/right sidebar, height for a top/bottom one.
-    public var sidebarThickness: Double = 180
-    /// Space between tiles in the sidebar.
-    public var tileSpacing: Double = 12
-    /// Inset between the screen edge and the sidebar strip.
-    public var sidebarInset: Double = 8
-    public var ordering: WindowOrdering = .recent
-    public var showBadges: Bool = true
+    /// The sidebar's width (left/right) or height (top/bottom) as a fraction of the screen's.
+    public var sidebarSize: Double = 0.12
+    /// Space between the sidebar's edges and its tiles.
+    public var sidebarPadding: Insets = .all(12)
+    /// Space between neighbouring tiles (not around them).
+    public var tileGap: Double = 12
+    public var ordering: WindowOrdering = .stageManager
     public var showAppIcons: Bool = true
+    public var showBadges: Bool = true
 
-    // Main content
-    /// Gap between the sidebar and the content area.
-    public var gap: Double = 8
-    /// Margins around the content area (e.g. a right margin to keep desktop icons reachable).
-    public var contentMargins: Insets = .all(8)
-    /// Padding between the content area and the window placed in it.
-    public var windowPadding: Insets = .all(0)
-
-    // Behaviour
-    public var animationSpeed: AnimationSpeed = .normal
-    public var thumbnailMode: ThumbnailMode = .hoverRefresh
-    /// Window IDs in the user's order, used when `ordering == .manual`.
-    public var manualOrder: [UInt32] = []
+    // Main window
+    /// Space around the active window. The margin on the sidebar's side is also the gap to it.
+    public var mainMargins: Insets = .all(8)
 
     public init() {}
 
-    /// Upper bounds the Settings UI offers; the layout engine clamps to these too.
-    public static let maxPadding: Double = 200
-    public static let thicknessRange: ClosedRange<Double> = 80...480
+    /// Ranges the Settings UI offers; the layout engine clamps to them too.
+    public static let sidebarSizeRange: ClosedRange<Double> = 0.10...0.50
+    public static let spacingRange: ClosedRange<Double> = 0...100
 
-    // Decode field by field so adding a setting never resets the user's other settings.
+    // Decode field by field so adding a setting never resets the user's other settings, and a
+    // removed or renamed one is simply ignored.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = Settings.init()
-        sidebarPosition = (try? c.decode(SidebarPosition.self, forKey: .sidebarPosition)) ?? d.sidebarPosition
-        sidebarThickness = (try? c.decode(Double.self, forKey: .sidebarThickness)) ?? d.sidebarThickness
-        tileSpacing = (try? c.decode(Double.self, forKey: .tileSpacing)) ?? d.tileSpacing
-        sidebarInset = (try? c.decode(Double.self, forKey: .sidebarInset)) ?? d.sidebarInset
-        ordering = (try? c.decode(WindowOrdering.self, forKey: .ordering)) ?? d.ordering
-        showBadges = (try? c.decode(Bool.self, forKey: .showBadges)) ?? d.showBadges
-        showAppIcons = (try? c.decode(Bool.self, forKey: .showAppIcons)) ?? d.showAppIcons
-        gap = (try? c.decode(Double.self, forKey: .gap)) ?? d.gap
-        contentMargins = (try? c.decode(Insets.self, forKey: .contentMargins)) ?? d.contentMargins
-        windowPadding = (try? c.decode(Insets.self, forKey: .windowPadding)) ?? d.windowPadding
         animationSpeed = (try? c.decode(AnimationSpeed.self, forKey: .animationSpeed)) ?? d.animationSpeed
-        thumbnailMode = (try? c.decode(ThumbnailMode.self, forKey: .thumbnailMode)) ?? d.thumbnailMode
-        manualOrder = (try? c.decode([UInt32].self, forKey: .manualOrder)) ?? d.manualOrder
+        showMenuBarIcon = (try? c.decode(Bool.self, forKey: .showMenuBarIcon)) ?? d.showMenuBarIcon
+        sidebarPosition = (try? c.decode(SidebarPosition.self, forKey: .sidebarPosition)) ?? d.sidebarPosition
+        sidebarSize = (try? c.decode(Double.self, forKey: .sidebarSize)) ?? d.sidebarSize
+        sidebarPadding = (try? c.decode(Insets.self, forKey: .sidebarPadding)) ?? d.sidebarPadding
+        tileGap = (try? c.decode(Double.self, forKey: .tileGap)) ?? d.tileGap
+        ordering = (try? c.decode(WindowOrdering.self, forKey: .ordering)) ?? d.ordering
+        showAppIcons = (try? c.decode(Bool.self, forKey: .showAppIcons)) ?? d.showAppIcons
+        showBadges = (try? c.decode(Bool.self, forKey: .showBadges)) ?? d.showBadges
+        mainMargins = (try? c.decode(Insets.self, forKey: .mainMargins)) ?? d.mainMargins
     }
 }
 
@@ -104,7 +95,7 @@ public final class SettingsStore {
     public var settings: Settings {
         didSet { if settings != oldValue { save(); onChange?(settings) } }
     }
-    /// Called after every change (the window manager re-lays out).
+    /// Called after every change (the window manager re-lays out, the menu bar icon updates).
     @ObservationIgnored public var onChange: ((Settings) -> Void)?
 
     public init(defaults: UserDefaults = .standard) {

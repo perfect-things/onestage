@@ -1,5 +1,7 @@
 import AppKit
 import os
+import ScreenCaptureKit
+import ImageIO
 
 /// `log stream --predicate 'subsystem == "dev.onewindow"'` shows switch timings.
 let perfLog = Logger(subsystem: "dev.onewindow", category: "perf")
@@ -21,10 +23,16 @@ final class WindowManager {
     private let tracker = WindowTracker()
     private let thumbnails = ThumbnailService()
     private let sidebar = SidebarPanel()
+    private let animator = SwitchAnimator()
     private var activeID: UInt32?
     private var layout = Layout(sidebar: nil, content: .zero)
     private var running = false
     private var pendingActiveSnapshot: DispatchWorkItem?
+    /// The delayed show of an animated switch; cancelled by a newer switch.
+    private var pendingShow: DispatchWorkItem?
+    /// The sidebar's order under "Like Stage Manager" (in memory: window IDs don't survive a
+    /// relaunch of the apps anyway).
+    private var stripOrder: [UInt32] = []
     /// Apps we hid and windows we put away, restored on pause/quit.
     private var hiddenByUs = Set<pid_t>()
     private var putAwayByUs = Set<UInt32>()
@@ -45,8 +53,32 @@ final class WindowManager {
         }
         sidebar.onClick = { [weak self] id in self?.activate(id) }
         sidebar.onHover = { [weak self] id in self?.hovered(id) }
-        sidebar.onVisibleTilesChange = { [weak self] in self?.updateLiveCapture() }
-        store.onChange = { [weak self] _ in self?.relayout() }
+        // A switch is likely: make sure the active window's picture is current, so the switch
+        // can animate it at once (borrowed from eugene-tea/stage-manager's "switch likely").
+        sidebar.onPointerEnter = { [weak self] in
+            guard let self, let id = activeID else { return }
+            Task { await thumbnails.refresh(id, ifOlderThan: 1) }
+        }
+        // Development hook, off unless `defaults write dev.onewindow.app debugHooks -bool true`:
+        // a distributed notification "dev.onewindow.debug.switch" with object "N" acts like a
+        // click on the N-th sidebar tile (1-based), so switches can be driven and measured from
+        // a shell.
+        if UserDefaults.standard.bool(forKey: "debugHooks") {
+            // Object "N" or "N|/dir": with a directory, screenshots of the whole display are
+            // saved there at fixed moments of the switch (to judge the animation by its look).
+            DistributedNotificationCenter.default().addObserver(forName: .init("dev.onewindow.debug.switch"), object: nil, queue: .main) { [weak self] n in
+                let parts = (n.object as? String)?.split(separator: "|", maxSplits: 1).map(String.init) ?? []
+                let index = parts.first.flatMap(Int.init)
+                let shotDir = parts.count > 1 ? parts[1] : nil
+                MainActor.assumeIsolated {
+                    guard let self, let index else { return }
+                    if let shotDir { DebugShots.schedule(into: shotDir, at: [0.4, 0.47, 0.53, 0.6, 0.68, 0.8]) }
+                    let ordered = self.sidebar.orderedIDs
+                    guard ordered.indices.contains(index - 1) else { return }
+                    self.activate(ordered[index - 1])
+                }
+            }
+        }
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.relayout() }
         }
@@ -57,13 +89,23 @@ final class WindowManager {
         running = true
         tracker.start()
         activeID = tracker.focusedWindowID() ?? tracker.windows.values.first(where: \.isVisible)?.windowID
+        // Nothing on screen (every window hidden or minimized, e.g. after a crash of ours):
+        // bring one back rather than show an empty main area.
+        if activeID == nil, let w = tracker.windows.values.first(where: { !$0.isMinimized }) ?? tracker.windows.values.first {
+            w.bringBack()
+            tracker.markShown(w.windowID)
+            activeID = w.windowID
+        }
         if let id = activeID { tracker.noteActivated(id) }
         placeActive()
         relayoutSidebar()
-        // Seed thumbnails while windows are still on screen, then put the inactive ones away.
+        // Seed thumbnails: on-screen windows first (best content), then put the inactive ones
+        // away; hidden and minimized windows after (the window server captures those too).
         Task {
-            for w in tracker.windows.values where w.isVisible { await thumbnails.snapshot(w.windowID) }
+            let all = Array(tracker.windows.values)
+            for w in all where w.isVisible { await thumbnails.refresh(w.windowID) }
             relayout()
+            for w in all where !w.isVisible { await thumbnails.refresh(w.windowID) }
         }
     }
 
@@ -72,7 +114,6 @@ final class WindowManager {
         guard running else { return }
         running = false
         sidebar.setFrame(nil, vertical: true)
-        Task { await thumbnails.setLive([], fps: nil) }
         for pid in hiddenByUs { NSRunningApplication(processIdentifier: pid)?.unhide() }
         for id in putAwayByUs { tracker.windows[id]?.bringBack() }
         hiddenByUs = []; putAwayByUs = []
@@ -85,56 +126,134 @@ final class WindowManager {
 
     /// Sidebar click. Also re-focuses the active window: a click on the sidebar must never leave
     /// the keyboard focus there.
+    ///
+    /// Animated (unless animations are off): the pictures are put over the windows first, the
+    /// sidebar is re-laid out under them, then the real windows change and the pictures fly.
     private func activate(_ id: UInt32) {
-        guard running, let w = tracker.windows[id] else { return }
-        let t0 = ContinuousClock.now
-        w.bringBack()
-        let t1 = ContinuousClock.now
-        clicked = (id, t1)
-        if id == activeID && w.isVisible { return }
-        switchTo(id)
-        perfLog.info("click switch: bringBack \((t1 - t0).ms) ms, total \((ContinuousClock.now - t0).ms) ms (\(w.appName, privacy: .public))")
-        // TODO: slide animation (outgoing thumbnail → its tile, incoming tile → content area),
-        // duration = store.settings.animationSpeed.duration.
-    }
-
-    /// Focus changed by any means (⌘Tab, Dock, an app raising itself, our own activate).
-    private func focused(_ id: UInt32) {
-        guard running, id != activeID else { return }
-        if let c = clicked, c.id != id, ContinuousClock.now - c.at < .milliseconds(700) {
-            perfLog.debug("ignored stale focus report right after a click")
+        guard running, let w = tracker.windows[id] else {
+            perfLog.notice("click ignored: running=\(self.running) known=\(self.tracker.windows[id] != nil)")
             return
         }
         let t0 = ContinuousClock.now
-        switchTo(id)
-        perfLog.info("focus switch: \((ContinuousClock.now - t0).ms) ms")
+        clicked = (id, t0)
+        if id == activeID && w.isVisible {
+            w.bringBack(); return
+        }
+
+        let duration = store.settings.animationSpeed.duration
+        sidebar.revealAllTiles()   // an interrupted switch may have left one empty
+        let incomingImage = picture(id)
+        let incomingFrom = sidebar.tileFrame(id, fitting: incomingImage.map { CGSize(width: $0.width, height: $0.height) })
+        let outgoing = activeID.flatMap { tracker.windows[$0] }
+        // Model + sidebar, no window touched yet; tiles slide to their new places.
+        beginSwitch(to: id, springSpeed: duration > 0 ? store.settings.animationSpeed.speed : nil)
+
+        var flights: [SwitchAnimator.Flight] = []
+        if let o = outgoing {
+            perfLog.debug("outgoing \(o.windowID): visible=\(o.isVisible) frame=\(o.knownFrame != nil) tile=\(self.sidebar.tileFrame(o.windowID) != nil) picture=\(self.picture(o.windowID) != nil)")
+        }
+        if duration > 0, let from = incomingFrom, let image = incomingImage {
+            if let o = outgoing, o.isVisible, let oFrom = o.knownFrame, let oImage = picture(o.windowID),
+               let oTo = sidebar.tileFrame(o.windowID, fitting: CGSize(width: oImage.width, height: oImage.height)) {
+                // Ends exactly as the tile will draw it: same rect, corners, no shadow.
+                flights.append(.init(image: oImage, from: oFrom, to: oTo,
+                                     fromRadius: 0, toRadius: SidebarPanel.tileCornerRadius, fromShadow: 0.35, toShadow: 0))
+            }
+            flights.append(.init(image: image, from: from, to: targetFrame(for: w),
+                                 fromRadius: SidebarPanel.tileCornerRadius, toRadius: 0, fromShadow: 0, toShadow: 0.35))
+        }
+        pendingShow?.cancel()
+        perfLog.debug("""
+            flights: incoming from \(String(describing: incomingFrom), privacy: .public) to \(String(describing: self.targetFrame(for: w)), privacy: .public); \
+            outgoing to tile \(String(describing: outgoing.flatMap { self.sidebar.tileFrame($0.windowID) }), privacy: .public); \
+            sidebar \(String(describing: self.layout.sidebar), privacy: .public); \
+            clicked \(id) outgoing \(outgoing?.windowID ?? 0) tiles now \(self.sidebar.debugTileFrames, privacy: .public)
+            """)
+        guard !flights.isEmpty else {
+            w.bringBack()
+            finishSwitch(to: id, outgoing: outgoing?.windowID, started: t0)
+            perfLog.notice("click switch handled in \((ContinuousClock.now - t0).ms) ms (\(w.appName, privacy: .public))")
+            return
+        }
+        // The outgoing window's tile stays empty until its picture lands in it.
+        let outgoingTile = flights.count > 1 ? outgoing?.windowID : nil
+        if let t = outgoingTile { sidebar.setTileHidden(t, true) }
+        animator.play(flights, speed: store.settings.animationSpeed.speed) {}
+        let handover = SwitchAnimator.handover(speed: store.settings.animationSpeed.speed)
+        // The outgoing window is under its picture now: put it away at once.
+        if let o = outgoing { putAway(o) }
+        // Show the real window just before its picture lands (Stage Manager holds it back too;
+        // shown at once it would pop up full size behind the growing picture).
+        let show = DispatchWorkItem { [weak self] in
+            guard let self, activeID == id, let w = tracker.windows[id] else { return }
+            w.bringBack()
+            finishSwitch(to: id, outgoing: outgoing?.windowID, started: t0)
+            // The real window is under its picture now; drop the pictures once the spring is
+            // within a pixel of the end, so nothing visibly snaps.
+            DispatchQueue.main.asyncAfter(deadline: .now() + handover.done - handover.show) { [weak self] in
+                guard let self, activeID == id else { return }
+                // Tile first, then drop the pictures, in one transaction: no empty frame between.
+                CATransaction.begin()
+                if let t = outgoingTile { sidebar.setTileHidden(t, false) }
+                animator.clear()
+                CATransaction.commit()
+                perfLog.notice("landed after \((ContinuousClock.now - t0).ms) ms (animated); window really at \(String(describing: self.tracker.windows[id]?.liveFrame), privacy: .public)")
+            }
+        }
+        pendingShow = show
+        DispatchQueue.main.asyncAfter(deadline: .now() + handover.show, execute: show)
     }
 
-    private func switchTo(_ id: UInt32) {
+    /// Focus changed by any means (⌘Tab, Dock, an app raising itself, our own activate).
+    /// Not animated: macOS has already brought the window forward.
+    private func focused(_ id: UInt32) {
+        guard running, id != activeID else { return }
+        // During an animated switch the outgoing app is hidden before the target is shown, so
+        // macOS briefly focuses something else (often Finder): ignore it until the switch lands.
+        let grace = Duration.milliseconds(700) + .seconds(store.settings.animationSpeed.duration)
+        if let c = clicked, c.id != id, ContinuousClock.now - c.at < grace {
+            perfLog.notice("ignored stale focus report right after a click")
+            return
+        }
+        let t0 = ContinuousClock.now
+        animator.clear()
+        pendingShow?.cancel()
         let outgoing = activeID
+        // Our own windows can have been put away by a rescan racing their key-window event.
+        if let w = tracker.windows[id], w.isOwn, !w.isVisible { w.bringBack() }
+        beginSwitch(to: id)
+        finishSwitch(to: id, outgoing: outgoing, started: t0)
+        perfLog.notice("focus switch: \((ContinuousClock.now - t0).ms) ms")
+    }
+
+    /// The model and the sidebar: `id` becomes active (highlight, order). No window is touched.
+    private func beginSwitch(to id: UInt32, springSpeed: Double? = nil) {
+        if store.settings.ordering == .stageManager {
+            stripOrder = WindowSorting.swapIn(activeID, for: id, in: stripOrder)
+        }
         activeID = id
         shownAt = Date()
         tracker.markShown(id)
         if let pid = tracker.windows[id]?.pid { hiddenByUs.remove(pid) }
         putAwayByUs.remove(id)
         tracker.noteActivated(id)
-        placeActive()
-        relayoutSidebar()
+        relayoutSidebar(springSpeed: springSpeed)
+    }
 
-        // Off the critical path: thumbnail of the window we left (it's covered by now, which still
-        // yields its last frame; Safari video comes back black and is ignored), then put it away.
-        let started = ContinuousClock.now
+    /// The windows: place the new active one; put the outgoing one away once the new app is
+    /// frontmost; refresh pictures that are stale. Nothing here blocks the click.
+    private func finishSwitch(to id: UInt32, outgoing: UInt32?, started: ContinuousClock.Instant) {
+        placeActive()
         let targetPID = tracker.windows[id]?.pid
         Task {
             // Measure what the user sees: when the window is really on screen.
             for _ in 0..<100 {
-                if Self.isOnScreen(id) { perfLog.info("on screen after \((ContinuousClock.now - started).ms) ms"); break }
+                if Self.isOnScreen(id) { perfLog.notice("on screen after \((ContinuousClock.now - started).ms) ms"); break }
                 try? await Task.sleep(for: .milliseconds(5))
             }
         }
         if let outgoing, outgoing != id {
             Task {
-                await thumbnails.snapshot(outgoing)
                 // Hiding the frontmost app hands focus to the next app in line (often Finder), so
                 // wait until the clicked window's app has really become frontmost.
                 if let targetPID { await waitUntilFrontmost(targetPID) }
@@ -143,18 +262,28 @@ final class WindowManager {
                 // If focus still slipped away, put it back on the active window.
                 if let a = activeID, let aw = tracker.windows[a], NSWorkspace.shared.frontmostApplication?.processIdentifier != aw.pid {
                     aw.bringBack()
-                    perfLog.info("re-asserted focus after put away")
+                    perfLog.notice("re-asserted focus after put away")
                 }
-                perfLog.info("outgoing snapshot + put away done after \((ContinuousClock.now - started).ms) ms")
+                perfLog.notice("outgoing put away after \((ContinuousClock.now - started).ms) ms")
+                // Its thumbnail: the window server captures hidden windows too, so this needn't
+                // run before the hide. Skipped when the sidebar-enter capture is recent.
+                await thumbnails.refresh(outgoing, ifOlderThan: ThumbnailService.fresh)
             }
         }
-        // Refresh the new window's thumbnail once it has settled.
+        // Refresh the new window's picture once it has settled.
         pendingActiveSnapshot?.cancel()
         let work = DispatchWorkItem { [weak self] in
-            Task { @MainActor in await self?.thumbnails.snapshot(id) }
+            Task { @MainActor in await self?.thumbnails.refresh(id) }
         }
         pendingActiveSnapshot = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
+    }
+
+    /// The best picture of a window for the animation: the large one, else the thumbnail.
+    private func picture(_ id: UInt32) -> CGImage? {
+        if let big = thumbnails.largePicture(id) { return big }
+        if case .image(let i)? = thumbnails.cache[id] { return i }
+        return nil
     }
 
     private func waitUntilFrontmost(_ pid: pid_t) async {
@@ -162,7 +291,7 @@ final class WindowManager {
             if NSWorkspace.shared.frontmostApplication?.processIdentifier == pid { return }
             try? await Task.sleep(for: .milliseconds(10))
         }
-        perfLog.info("app \(pid) never became frontmost")
+        perfLog.notice("app \(pid) never became frontmost")
     }
 
     private static func isOnScreen(_ id: UInt32) -> Bool {
@@ -176,7 +305,8 @@ final class WindowManager {
     private func putAway(_ w: ManagedWindow) {
         guard w.windowID != activeID else { return }
         let activePID = activeID.flatMap { tracker.windows[$0]?.pid }
-        if w.pid == activePID || w.isOwn {
+        // Finder is never hidden: it owns the Desktop (stage-manager learned the same).
+        if w.pid == activePID || w.isOwn || w.bundleID == "com.apple.finder" {
             w.putAway()
             tracker.markPutAway(w.windowID)
             putAwayByUs.insert(w.windowID)
@@ -187,9 +317,10 @@ final class WindowManager {
         }
     }
 
+    /// Pointer on a tile: refresh that window's picture once (it works for hidden and minimized
+    /// windows too). Black frames are ignored and the old picture stays.
     private func hovered(_ id: UInt32) {
-        guard store.settings.thumbnailMode == .hoverRefresh, tracker.windows[id]?.isVisible == true else { return }
-        Task { await thumbnails.snapshot(id) }   // black frames are ignored, the old still stays
+        Task { await thumbnails.refresh(id, ifOlderThan: 0.5) }
     }
 
     private func windowsChanged() {
@@ -198,7 +329,8 @@ final class WindowManager {
         if let id = activeID, tracker.windows[id]?.isVisible != true, Date().timeIntervalSince(shownAt) > 1.5 {
             activeID = nil
             if let focused = tracker.focusedWindowID(), focused != id {
-                switchTo(focused)
+                beginSwitch(to: focused)
+                finishSwitch(to: focused, outgoing: nil, started: .now)
                 return
             }
             if let next = tracker.windows.values.filter({ $0.windowID != id }).max(by: { $0.lastActivated < $1.lastActivated }) {
@@ -212,45 +344,56 @@ final class WindowManager {
     // MARK: - Layout
 
     /// Full pass: place the active window, put every other visible window away, redraw the sidebar.
+    ///
+    /// Windows of the frontmost app are left alone when it isn't the active window's app: a new
+    /// window (or OneWindow's Settings) is listed by a rescan before its focus notification
+    /// arrives, and putting it away then would hide the window the user just opened.
     func relayout() {
         guard running else { return }
         placeActive()
-        for w in tracker.windows.values where w.windowID != activeID && w.isVisible { putAway(w) }
+        let activePID = activeID.flatMap { tracker.windows[$0]?.pid }
+        let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        for w in tracker.windows.values where w.windowID != activeID && w.isVisible {
+            if w.pid == frontPID && frontPID != activePID { continue }
+            putAway(w)
+        }
         relayoutSidebar()
+    }
+
+    /// Where `w` goes in the content area.
+    private func targetFrame(for w: ManagedWindow) -> CGRect {
+        let s = store.settings
+        layout = LayoutEngine.layout(screen: ScreenGeometry.usableArea, settings: s)
+        let size = w.knownFrame?.size ?? layout.content.size
+        return LayoutEngine.windowFrame(content: layout.content, windowSize: size, resizable: w.isResizable)
     }
 
     /// Places the active window from its cached frame; no AX read on the hot path.
     private func placeActive() {
-        let s = store.settings
-        layout = LayoutEngine.layout(screen: ScreenGeometry.usableArea, settings: s)
+        layout = LayoutEngine.layout(screen: ScreenGeometry.usableArea, settings: store.settings)
         guard let id = activeID, let w = tracker.windows[id] else { return }
-        let size = w.knownFrame?.size ?? layout.content.size
-        let target = LayoutEngine.windowFrame(content: layout.content, padding: s.windowPadding, windowSize: size, resizable: w.isResizable)
+        let target = targetFrame(for: w)
         if w.knownFrame?.integral != target {
             w.setFrame(target)
             tracker.setKnownFrame(id, target)
         }
     }
 
-    private func relayoutSidebar() {
+    private func relayoutSidebar(springSpeed: Double? = nil) {
         let s = store.settings
         sidebar.setFrame(layout.sidebar, vertical: s.sidebarPosition.isVertical)
-        let ordered = WindowSorting.sorted(Array(tracker.windows.values), by: s.ordering, manualOrder: s.manualOrder)
+        // Like Stage Manager, the active window has no tile.
+        let listed = tracker.windows.values.filter { $0.windowID != activeID }
+        let ordered = WindowSorting.sorted(Array(listed), by: s.ordering, stripOrder: stripOrder)
+        if s.ordering == .stageManager { stripOrder = ordered.map(\.windowID) }
         let models = ordered.map { w in
             TileModel(windowID: w.windowID, title: w.displayTitle,
                       icon: s.showAppIcons ? AppIcons.icon(for: w.pid) : nil,
                       isActive: w.windowID == activeID, note: nil)
         }
         let aspect = layout.content.height > 0 ? layout.content.width / layout.content.height : 1.6
-        sidebar.update(models, spacing: s.tileSpacing, aspect: aspect) { [thumbnails] id in thumbnails.cache[id]?.layerContents }
+        sidebar.update(models, padding: s.sidebarPadding, gap: s.tileGap, aspect: aspect, springSpeed: springSpeed) { [thumbnails] id in thumbnails.cache[id]?.layerContents }
         // TODO: notification badges (reuse Wicher's DockBadges) when s.showBadges.
-    }
-
-    private func updateLiveCapture() {
-        let fps = store.settings.thumbnailMode.liveFPS
-        var visible = sidebar.visibleWindowIDs.filter { tracker.windows[$0]?.isVisible == true }
-        if let a = activeID { visible.remove(a) }   // the active window is on screen anyway
-        Task { await thumbnails.setLive(visible, fps: fps) }
     }
 }
 
@@ -267,4 +410,27 @@ final class WindowManager {
 
 extension Duration {
     var ms: Int { Int(components.seconds * 1000 + components.attoseconds / 1_000_000_000_000_000) }
+}
+
+/// Development only: full-display screenshots at moments after a debug-triggered switch.
+@MainActor enum DebugShots {
+    static func schedule(into dir: String, at times: [Double]) {
+        let start = Date()
+        for t in times {
+            Task {
+                try? await Task.sleep(for: .milliseconds(Int(t * 1000)))
+                guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true),
+                      let display = content.displays.first(where: { $0.displayID == CGMainDisplayID() }) else { return }
+                let cfg = SCStreamConfiguration()
+                cfg.width = display.width; cfg.height = display.height; cfg.showsCursor = false
+                guard let image = try? await SCScreenshotManager.captureImage(
+                    contentFilter: SCContentFilter(display: display, excludingWindows: []), configuration: cfg) else { return }
+                let ms = Int(Date().timeIntervalSince(start) * 1000)
+                let url = URL(fileURLWithPath: dir).appendingPathComponent(String(format: "shot-%04d.png", ms))
+                guard let dest = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) else { return }
+                CGImageDestinationAddImage(dest, image, nil)
+                CGImageDestinationFinalize(dest)
+            }
+        }
+    }
 }

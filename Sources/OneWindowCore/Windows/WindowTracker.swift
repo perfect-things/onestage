@@ -246,7 +246,7 @@ final class WindowTracker {
     /// Rescans the given apps (nil: all) and replaces their entries.
     func refresh(pids: Set<pid_t>?) {
         let started = ContinuousClock.now
-        defer { perfLog.info("rescan \(pids.map { "\($0.count) app(s)" } ?? "all", privacy: .public): \((ContinuousClock.now - started).ms) ms") }
+        defer { perfLog.notice("rescan \(pids.map { "\($0.count) app(s)" } ?? "all", privacy: .public): \((ContinuousClock.now - started).ms) ms") }
         let facts = Self.windowFacts()
         let running = NSWorkspace.shared.runningApplications.filter {
             $0.activationPolicy != .prohibited && !$0.isTerminated

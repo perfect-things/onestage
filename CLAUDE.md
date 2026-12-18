@@ -49,7 +49,24 @@ swift test                # unit tests (OneWindowCoreTests, Swift Testing)
     unconditionally, since both are no-ops when there's nothing to undo.
   - Never scan everything on the switch path. Rescans are per app, debounced 0.25 s, and agent
     apps without a plausible window aren't asked (their helper processes time out on AX).
-  - Timings: `log stream --info --predicate 'subsystem == "dev.onewindow"'`.
+  - AppKit sends every click of a multi-click sequence to the view that got the first one, so
+    rapid clicks moving across tiles all went to the first tile. `SidebarNSPanel.sendEvent` hit-tests
+    each press itself and calls the tile directly. Don't move tile clicks back into `mouseDown`.
+  - The switch animation (`SwitchAnimator`) uses Apple's spring (stiffness 289, damping 34, as
+    measured by eugene-tea/stage-manager). The incoming window is held back until about 60 % of the
+    settle time, then shown under its picture, and the overlay is removed 80 ms later.
+  - The overlay's root layer is the view's backing layer: AppKit undoes `isGeometryFlipped`, which
+    mirrored every picture vertically (pictures flew to the wrong tiles and landed too low).
+    `SwitchAnimator` converts AX rects to bottom-left layer space itself. `OverlayPanel` may cover
+    the menu bar.
+  - Sidebar order "Like Stage Manager" (default): the active window has no tile, and the window
+    left takes the clicked slot (`WindowSorting.swapIn`), so nothing else moves. While a tile
+    slides, its view reports its *old* frame, so flights aim at `SidebarPanel.destinations`.
+  - Judge animations by their look, not their logs. With
+    `defaults write dev.onewindow.app debugHooks -bool true`, post the distributed notification
+    `dev.onewindow.debug.switch` with object `"N"` (the N-th tile) or `"N|/dir"` (also saves
+    full-display screenshots during the switch into /dir).
+  - Timings: `log stream --predicate 'subsystem == "dev.onewindow"'`.
 - `Windows/WindowTracker`: lists the windows `WindowFilter` accepts on the current Space:
   standard windows of every non-prohibited app (so menu-bar apps' Settings count), minimized
   ones, and windows of hidden apps (their subrole reads `AXDialog` while hidden, so a size floor
@@ -58,17 +75,25 @@ swift test                # unit tests (OneWindowCoreTests, Swift Testing)
   accepted and skipped windows and then quits. Windows are keyed by `CGWindowID` via the
   private `_AXUIElementGetWindow` (same as Wicher), with a frame-match fallback.
 - `Capture/ThumbnailService`: takes a still before a window is put away and about 0.6 s after
-  it becomes active. Hidden and minimized windows can't be captured, so hover refresh and live
-  modes only help with windows that are on screen. A covered window can come back black (Safari video):
-  `FrameCheck` rejects near-black frames only. Live modes run one `SCStream` per visible tile.
+  it becomes active, and once on hover. It uses the window server's capture
+  (`WindowServerCapture`, private `SLSHWCaptureWindowList`), which also captures hidden and
+  minimized windows, with ScreenCaptureKit as fallback. A hidden window can come back black (Safari
+  video): `FrameCheck` rejects near-black frames only. No live thumbnails (removed).
 - `Layout/LayoutEngine`: pure geometry in AX coordinates (top-left origin). Unit-tested.
 - `Settings/`: `Settings` (Codable, decoded per field so new keys never reset old ones),
-  `SettingsStore` (UserDefaults), and the SwiftUI Settings window.
+  `SettingsStore` (UserDefaults), and the Settings window, laid out like Wicher's (pane
+  sidebar + grouped column; `SettingsRows.swift` is copied from Wicher). Panes: General
+  (animations, menu bar icon), Sidebar (position, width as % of the screen, padding, gap between
+  tiles, order, icons, badges), Main Window (margins), About. Number boxes with steppers are
+  clamped to 0–100.
+- Sidebar geometry: an edge strip (`sidebarSize` × screen), tiles inside `sidebarPadding`, with
+  `tileGap` only *between* tiles. The main window's four `mainMargins` are the only space around
+  it; the margin on the sidebar's side is the gap to the sidebar.
 
 Done since the scaffold: minimized and hidden windows and menu-bar apps' Settings windows are listed;
 OneWindow's own Settings is managed too.
 
-Not done yet (TODOs in code): slide animation, drag-to-reorder, Dock badges (reuse Wicher's
+Not done yet (TODOs in code): Dock badges (reuse Wicher's
 `DockBadges`), other Spaces, a "turn Stage Manager off for me" button (unverified whether
 writing the pref takes effect), multiple displays.
 

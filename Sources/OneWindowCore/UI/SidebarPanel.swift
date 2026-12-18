@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 /// What a sidebar tile displays.
 struct TileModel {
@@ -10,45 +11,47 @@ struct TileModel {
     let note: String?
 }
 
-/// The window strip: a borderless, non-activating glass panel with a scrollable column (or row) of tiles.
+/// The window strip: a borderless, non-activating, transparent panel with a scrollable column
+/// (or row) of tiles.
 @MainActor
 final class SidebarPanel {
     var onClick: ((UInt32) -> Void)?
     var onHover: ((UInt32) -> Void)?
-    /// Called when the set of tiles visible in the scroll view may have changed (scroll, relayout).
-    var onVisibleTilesChange: (() -> Void)?
+    /// Called when the pointer enters the sidebar: a switch is likely.
+    var onPointerEnter: (() -> Void)?
 
     private let panel: NSPanel
-    private let glass = NSGlassEffectView()
     private let scroll = NSScrollView()
     private let document = FlippedView()
+    private let pointerWatcher = PointerWatcher()
     private var tiles: [UInt32: TileView] = [:]
     private var order: [UInt32] = []
+    /// Where each tile is going (document coordinates). A sliding tile's view reports where it
+    /// is now, so flights aim at this instead.
+    private var destinations: [UInt32: NSRect] = [:]
     private var vertical = true
 
     init() {
-        panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        panel = SidebarNSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         panel.level = .floating
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.hasShadow = true
+        panel.hasShadow = false
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
         panel.isMovable = false
 
-        glass.cornerRadius = 22
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = false
         scroll.autohidesScrollers = true
         scroll.scrollerStyle = .overlay
         scroll.documentView = document
-        scroll.contentView.postsBoundsChangedNotifications = true
-        NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: scroll.contentView, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.onVisibleTilesChange?() }
-        }
-        glass.contentView = scroll
-        panel.contentView = glass
+        panel.contentView = scroll
+        // A tracking area owned by a plain object: no extra view in the hierarchy.
+        pointerWatcher.onEnter = { [weak self] in self?.onPointerEnter?() }
+        scroll.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                             owner: pointerWatcher))
     }
 
     /// Places the panel; `frame` is in AX coordinates, nil hides the sidebar.
@@ -62,14 +65,20 @@ final class SidebarPanel {
     }
 
     /// Rebuilds the tiles. `aspect` is the content area's width/height, so tiles look like the windows.
-    func update(_ models: [TileModel], spacing: Double, aspect: Double, contents: (UInt32) -> Any?) {
+    /// - Parameter springSpeed: when set, tiles that change place slide there on the switch
+    ///   animation's spring (same constants as `SwitchAnimator`), so the eye can follow.
+    func update(_ models: [TileModel], padding: Insets, gap: Double, aspect: Double, springSpeed: Double? = nil,
+                contents: (UInt32) -> Any?) {
         let ids = models.map(\.windowID)
         for (id, view) in tiles where !ids.contains(id) { view.removeFromSuperview(); tiles[id] = nil }
         order = ids
         let size = scroll.contentSize
-        let (frames, length) = LayoutEngine.tiles(count: models.count, sidebarSize: size, vertical: vertical, spacing: spacing, aspect: aspect)
+        let (frames, length) = LayoutEngine.tiles(count: models.count, sidebarSize: size, vertical: vertical,
+                                                  padding: padding, gap: gap, aspect: aspect,
+                                                  labelHeight: TileView.labelHeight + 2)
         document.frame = vertical ? NSRect(x: 0, y: 0, width: size.width, height: length)
                                   : NSRect(x: 0, y: 0, width: length, height: size.height)
+        destinations = Dictionary(uniqueKeysWithValues: zip(models.map(\.windowID), frames))
         for (model, frame) in zip(models, frames) {
             let view = tiles[model.windowID] ?? {
                 let v = TileView(windowID: model.windowID)
@@ -79,25 +88,80 @@ final class SidebarPanel {
                 tiles[model.windowID] = v
                 return v
             }()
-            view.frame = frame
+            if let speed = springSpeed, view.frame != .zero, view.frame != frame {
+                let k = SwitchAnimator.spring(speed: speed)
+                NSAnimationContext.animate(.interpolatingSpring(mass: 1, stiffness: k.stiffness, damping: k.damping)) {
+                    view.frame = frame
+                }
+            } else {
+                view.frame = frame
+            }
             view.configure(model)
             view.setThumbnail(contents(model.windowID))
         }
-        onVisibleTilesChange?()
     }
 
     func setThumbnail(_ id: UInt32, _ contents: Any?) { tiles[id]?.setThumbnail(contents) }
 
-    /// Window IDs of tiles at least partly inside the visible scroll area.
-    var visibleWindowIDs: Set<UInt32> {
-        let visible = scroll.contentView.bounds
-        return Set(tiles.filter { $0.value.frame.intersects(visible) }.map(\.key))
-    }
+    /// Corner radius of a tile's picture; flights end on it.
+    static var tileCornerRadius: CGFloat { TileView.cornerRadius }
+
+    /// Window IDs in display order.
+    var orderedIDs: [UInt32] { order }
+
+    /// Hides a tile's picture (its title stays) while a picture is flying into it, so the
+    /// flying picture becomes the tile's.
+    func setTileHidden(_ id: UInt32, _ hidden: Bool) { tiles[id]?.setPictureHidden(hidden) }
+
+    func revealAllTiles() { tiles.values.forEach { $0.setPictureHidden(false) } }
 
     var windowNumber: Int { panel.windowNumber }
+
+    /// Every tile's on-screen frame in display order (diagnostics).
+    var debugTileFrames: String {
+        order.compactMap { id in tileFrame(id).map { "\(id)@y\(Int($0.minY))" } }.joined(separator: " ")
+    }
+
+    /// A tile's frame on screen, in AX coordinates (top-left origin), clipped to the visible
+    /// part of the sidebar; nil if it has no tile or the sidebar is hidden.
+    /// - Parameter fitting: the picture's size; the rect is then the aspect-fit rect the tile
+    ///   draws that picture in, so a flying picture ends (or starts) exactly on the tile's own.
+    func tileFrame(_ id: UInt32, fitting size: CGSize? = nil) -> CGRect? {
+        guard panel.isVisible, let dest = destinations[id] else { return nil }
+        // The picture part of the tile: everything above the title line (document is flipped).
+        var picture = NSRect(x: dest.minX, y: dest.minY, width: dest.width, height: max(0, dest.height - TileView.labelHeight - 2))
+        if let size { picture = LayoutEngine.aspectFit(size, in: picture) }
+        let onScreen = panel.convertToScreen(document.convert(picture, to: nil))
+        return ScreenGeometry.toAX(onScreen)
+    }
 }
 
 private final class FlippedView: NSView { override var isFlipped: Bool { true } }
+
+/// Routes every press to the tile under the pointer itself.
+///
+/// AppKit sends all clicks of a multi-click sequence (clickCount 2, 3, …) to the view that got
+/// the first one, so rapid clicks moving from tile to tile all went to the first tile — by then
+/// the active window — and did nothing (measured: clickCount up to 10, every press to one tile).
+private final class SidebarNSPanel: NSPanel {
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown, let root = contentView {
+            var view = root.hitTest(root.convert(event.locationInWindow, from: nil))
+            while let v = view, !(v is TileView) { view = v.superview }
+            if let tile = view as? TileView {
+                tile.press()
+                return
+            }
+        }
+        super.sendEvent(event)
+    }
+}
+
+/// Receives the sidebar's pointer-entered events.
+private final class PointerWatcher: NSResponder {
+    var onEnter: (() -> Void)?
+    override func mouseEntered(with event: NSEvent) { onEnter?() }
+}
 
 /// One window tile: thumbnail, optional app icon, title, highlight when active.
 private final class TileView: NSView {
@@ -115,9 +179,9 @@ private final class TileView: NSView {
         layer?.cornerRadius = 12
         layer?.masksToBounds = false
         thumb.contentsGravity = .resizeAspect
-        thumb.cornerRadius = 10
+        thumb.cornerRadius = Self.cornerRadius
         thumb.masksToBounds = true
-        thumb.backgroundColor = NSColor.black.withAlphaComponent(0.15).cgColor
+        thumb.backgroundColor = nil
         layer?.addSublayer(thumb)
         icon.imageScaling = .scaleProportionallyUpOrDown
         label.font = .systemFont(ofSize: 11, weight: .medium)
@@ -129,11 +193,15 @@ private final class TileView: NSView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    static let labelHeight: CGFloat = 16
+    /// The thumbnail's corner radius; flights end on it.
+    static let cornerRadius: CGFloat = 10
+    /// The picture's size (pixels), to draw it aspect-fit with its own rounded corners.
+    private var contentSize: CGSize?
     private var placeholder: CGImage?
 
     func configure(_ m: TileModel) {
         label.stringValue = m.note.map { "\(m.title) · \($0)" } ?? m.title
-        thumb.opacity = m.note == nil ? 1 : 0.55
         var rect = CGRect(x: 0, y: 0, width: 64, height: 64)
         placeholder = m.icon?.cgImage(forProposedRect: &rect, context: nil, hints: nil)
         icon.image = m.icon
@@ -145,18 +213,42 @@ private final class TileView: NSView {
     }
 
     /// `nil` (never captured, e.g. minimized before OneWindow started) shows the app icon instead.
+    func setPictureHidden(_ hidden: Bool) {
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        thumb.opacity = hidden ? 0 : 1
+        CATransaction.commit()
+    }
+
+    /// The thumbnail's rect in the tile's coordinates.
+    var thumbnailRect: NSRect { thumb.frame }
+
+    /// The picture area above the title; the picture fills its aspect-fit rect, corners rounded
+    /// on the picture itself (not on letterbox bars), exactly where a flight lands.
+    private func layoutThumb() {
+        let area = CGRect(x: 0, y: Self.labelHeight + 2, width: bounds.width, height: max(0, bounds.height - Self.labelHeight - 2))
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        thumb.frame = contentSize.map { LayoutEngine.aspectFit($0, in: area) } ?? area
+        CATransaction.commit()
+    }
+
     func setThumbnail(_ contents: Any?) {
         CATransaction.begin(); CATransaction.setDisableActions(true)
         thumb.contents = contents ?? placeholder
-        thumb.contentsGravity = contents == nil ? .center : .resizeAspect
+        thumb.contentsGravity = contents == nil ? .center : .resize
+        switch contents {
+        case let image as CGImage: contentSize = CGSize(width: image.width, height: image.height)
+        case let surface as IOSurface: contentSize = CGSize(width: IOSurfaceGetWidth(surface), height: IOSurfaceGetHeight(surface))
+        default: contentSize = nil
+        }
+        layoutThumb()
         CATransaction.commit()
     }
 
     override func layout() {
         super.layout()
-        let labelH: CGFloat = 16
+        let labelH = Self.labelHeight
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        thumb.frame = CGRect(x: 0, y: labelH + 2, width: bounds.width, height: max(0, bounds.height - labelH - 2))
+        layoutThumb()
         CATransaction.commit()
         let iconSide: CGFloat = icon.isHidden ? 0 : 16
         icon.frame = NSRect(x: 0, y: 0, width: iconSide, height: iconSide)
@@ -170,7 +262,11 @@ private final class TileView: NSView {
     }
 
     override func mouseEntered(with event: NSEvent) { onHover?(windowID) }
-    override func mouseUp(with event: NSEvent) { onClick?(windowID) }
+    /// Called by the panel for every press on this tile (see `SidebarNSPanel`).
+    func press() { onClick?(windowID) }
+    /// Presses never reach here (the panel routes them); kept so none travels up the chain.
+    override func mouseDown(with event: NSEvent) {}
+    override func mouseUp(with event: NSEvent) {}
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     // TODO: drag & drop reordering (manual order) — WindowSorting.move does the bookkeeping.
 }

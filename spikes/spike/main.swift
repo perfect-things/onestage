@@ -6,6 +6,7 @@ import AppKit
 import ApplicationServices
 import CoreMedia
 import ScreenCaptureKit
+import ImageIO
 
 // MARK: - args & logging
 let args = CommandLine.arguments
@@ -475,6 +476,74 @@ Task {
             log("after activating target app: target idx=\(z.firstIndex(of: Int(w.windowID)) ?? -1) panel idx=\(z.firstIndex(of: pid) ?? -1) others=\(others.compactMap { z.firstIndex(of: $0) })")
             try await Task.sleep(nanoseconds: 3_000_000_000)
             await MainActor.run { panel.orderOut(nil) }
+        case "hwcap":
+            // Window-server capture of hidden / minimized windows (stage-manager's capture_fast route).
+            // --bundle <id>; Ticker draws a changing hue, so differing hashes = fresh content.
+            let target = arg("--bundle") ?? tickerBundle
+            guard let sky = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY),
+                  let mainSym = dlsym(sky, "SLSMainConnectionID"), let hwSym = dlsym(sky, "SLSHWCaptureWindowList") else { log("hwcap: symbols missing"); break }
+            typealias FnMain = @convention(c) () -> Int32
+            typealias FnHw = @convention(c) (Int32, UnsafePointer<UInt32>, UInt32, UInt32) -> Unmanaged<CFArray>?
+            typealias FnListImage = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+            let cid = unsafeBitCast(mainSym, to: FnMain.self)()
+            let hw = unsafeBitCast(hwSym, to: FnHw.self)
+            let listImage = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage").map { unsafeBitCast($0, to: FnListImage.self) }
+            let c = try await shareable()
+            guard let w = c.windows.first(where: { $0.owningApplication?.bundleIdentifier == target && isNormal($0) }),
+                  let app = NSRunningApplication(processIdentifier: w.owningApplication!.processID) else { log("hwcap: no window"); break }
+            var wid = w.windowID
+            func shoot(_ tag: String) {
+                let t0 = Date()
+                var parts: [String] = []
+                if let arr = hw(cid, &wid, 1, (1 << 8) | (1 << 11))?.takeRetainedValue() as? [CGImage], let img = arr.first {
+                    let f = fingerprint(img)
+                    parts.append(String(format: "HW %dx%d hash=%016llx mean=%.0f (%.0fms)", img.width, img.height, f.hash, f.mean, Date().timeIntervalSince(t0) * 1000))
+                } else { parts.append("HW nil") }
+                let t1 = Date()
+                if let li = listImage, let img = li(.null, 1 << 3, wid, (1 << 0) | (1 << 3))?.takeRetainedValue() {
+                    let f = fingerprint(img)
+                    parts.append(String(format: "LIST %dx%d hash=%016llx mean=%.0f (%.0fms)", img.width, img.height, f.hash, f.mean, Date().timeIntervalSince(t1) * 1000))
+                } else { parts.append("LIST nil") }
+                log("  \(tag): " + parts.joined(separator: " | "))
+            }
+            let (_, axw) = axWindows(pid: app.processIdentifier)
+            let ax = axw.first
+            log("hwcap: \(target) window \(wid)")
+            shoot("visible #1"); try await Task.sleep(nanoseconds: 300_000_000); shoot("visible #2")
+            await MainActor.run { _ = app.hide() }
+            try await Task.sleep(nanoseconds: 1_500_000_000)
+            shoot("hidden #1"); try await Task.sleep(nanoseconds: 1_000_000_000); shoot("hidden #2 (+1s)")
+            try await Task.sleep(nanoseconds: 5_000_000_000); shoot("hidden #3 (+6s)")
+            await MainActor.run { _ = app.unhide() }
+            try await Task.sleep(nanoseconds: 1_000_000_000)
+            if let ax {
+                axSetBool(ax, kAXMinimizedAttribute, true)
+                try await Task.sleep(nanoseconds: 1_500_000_000)
+                shoot("minimized #1"); try await Task.sleep(nanoseconds: 1_000_000_000); shoot("minimized #2 (+1s)")
+                axSetBool(ax, kAXMinimizedAttribute, false)
+            }
+        case "save":
+            // Save a PNG of the main display, or of one window: --bundle <id> [--title substr] --out <path>
+            let out = arg("--out") ?? "/tmp/onewindow-shot.png"
+            let c = try await shareable()
+            let filter: SCContentFilter
+            let cfg = SCStreamConfiguration()
+            if let target = arg("--bundle") {
+                let sub = arg("--title")
+                guard let w = c.windows.first(where: { $0.owningApplication?.bundleIdentifier == target && $0.isOnScreen && $0.windowLayer == 0
+                    && (sub == nil || ($0.title ?? "").contains(sub!)) }) else { log("save: no window"); break }
+                filter = SCContentFilter(desktopIndependentWindow: w)
+                cfg.width = Int(w.frame.width * 2); cfg.height = Int(w.frame.height * 2)
+            } else {
+                guard let d = c.displays.first(where: { $0.displayID == CGMainDisplayID() }) else { break }
+                filter = SCContentFilter(display: d, excludingWindows: [])
+                cfg.width = d.width; cfg.height = d.height
+            }
+            let img = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg)
+            if let dest = CGImageDestinationCreateWithURL(URL(fileURLWithPath: out) as CFURL, "public.png" as CFString, 1, nil) {
+                CGImageDestinationAddImage(dest, img, nil); CGImageDestinationFinalize(dest)
+                log("save: wrote \(out) \(img.width)x\(img.height)")
+            }
         case "list": try await modeList()
         case "thumbs": try await modeThumbs()
         case "hidetest": try await modeHideTest()

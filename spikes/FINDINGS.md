@@ -142,3 +142,21 @@ What this means:
 2. Default thumbnail mode: Low (2 fps), Smooth (10 fps), or Off?
 3. If Stage Manager is on: refuse to run until it's off, or offer to turn it off?
 4. ~~Parking strip~~: rejected. Stale inactive windows are acceptable.
+
+## Prior art: eugene-tea/stage-manager (Rust, MIT), reviewed 2026-12-18
+A Stage Manager replacement of about 188k lines. Its docs (`docs/ARCHITECTURE.md`, `STRATEGIES.md`, `MODES.md`) record many measurements. What matters for OneWindow:
+
+- **How it hides windows:** never by hiding apps. Its default engine parks windows in a screen corner, behind a patch drawn from the desktop (the parking approach we rejected). Its "Spaces" engine (opt-in) creates a private window-server Space per stage with `SLSSpaceCreate`, then moves windows in and out with the bridged `SLSSpaceAddWindowsAndRemoveFromSpaces` operation. That takes about 2 ms a window, asks the app nothing, hides one window at a time, and plays no Dock animation. The Space belongs to their process, so after a crash the windows reappear by themselves. It is undocumented SkyLight API, checked at launch and by health checks, with a fallback to the corner engine.
+- **How hover refresh works:** "Card thumbnails are taken at events, no timer": when a window lands on a card, when the strip comes into view, and when the pointer reaches a card. Before a switch, they capture each outgoing window whose picture is older than 2 s, waiting 160 ms at most. Pointer movement towards the Dock, or a hotkey's modifiers, also trigger pre-captures.
+- **Capture:** they use the window server's private `SLSHWCaptureWindowList(cid, &wid, 1, (1<<8)|(1<<11))` first, about 12–20 ms a window, off the main thread and one window per call. ScreenCaptureKit is only the fallback, used when the symbol is missing or the result is blank (three blanks rest the route for 30 min).
+- **Speed:** they measure about 850 ms from a card click until the windows land, including their animation. OneWindow's ~70 ms to visible is faster.
+- **Same quirk found independently:** while an app is hidden, AX can report its windows as `AXDialog`. They never hide Finder, because it owns the Desktop.
+
+### Our check: window-server capture of hidden and minimized windows (`hwcap` mode)
+| Window | Visible | App hidden | Minimized |
+|---|---|---|---|
+| Ticker (keeps drawing) | fresh, 19–35 ms | **fresh** (hash changes each shot, still after 6 s) | **fresh** |
+| Safari canvas page | fresh | frozen last frame (real content) | frozen last frame |
+| Safari video | fresh | black (mean 6) | black |
+
+`CGWindowListCreateImage` returns nothing for hidden or minimized windows. ScreenCaptureKit fails on them outright (`-3811`). So `SLSHWCaptureWindowList` is what makes hover refresh possible with OneWindow's hide/minimize model: fresh content for apps that keep drawing, the last frame for apps that throttle, and black for video (rejected by `FrameCheck`, so the cached still is kept).

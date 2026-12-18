@@ -4,81 +4,94 @@ import CoreGraphics
 /// tiles go. All rects are in the AX / CoreGraphics global space (origin top-left of the
 /// main display, y down), which is what AX positions use.
 public struct Layout: Equatable, Sendable {
-    /// The sidebar strip, or nil when the sidebar is hidden.
+    /// The sidebar strip along its screen edge, or nil when the sidebar is hidden.
     public var sidebar: CGRect?
-    /// The area a managed window is placed in (after margins and gap, before padding).
+    /// The area the active window is placed in (the screen minus the sidebar, minus the margins).
     public var content: CGRect
 }
 
 public enum LayoutEngine {
     /// - Parameter screen: the usable screen area (menu bar and Dock excluded), top-left origin.
     public static func layout(screen: CGRect, settings s: Settings) -> Layout {
-        let m = s.contentMargins
-        var content = CGRect(x: screen.minX + m.left, y: screen.minY + m.top,
-                             width: screen.width - m.left - m.right,
-                             height: screen.height - m.top - m.bottom)
-        guard s.sidebarPosition != .hidden else { return Layout(sidebar: nil, content: content.nonNegative) }
-
-        let maxThickness = (s.sidebarPosition.isVertical ? screen.width : screen.height) / 2
-        let t = min(max(s.sidebarThickness, Settings.thicknessRange.lowerBound), Settings.thicknessRange.upperBound, maxThickness)
-        let reserve = t + s.gap
-        var sidebar: CGRect
-        switch s.sidebarPosition {
-        case .left:
-            sidebar = CGRect(x: screen.minX, y: screen.minY, width: t, height: screen.height)
-            content = content.insetBy(left: max(0, screen.minX + reserve - content.minX))
-        case .right:
-            sidebar = CGRect(x: screen.maxX - t, y: screen.minY, width: t, height: screen.height)
-            content = content.insetBy(right: max(0, content.maxX - (screen.maxX - reserve)))
-        case .top:
-            sidebar = CGRect(x: screen.minX, y: screen.minY, width: screen.width, height: t)
-            content = content.insetBy(top: max(0, screen.minY + reserve - content.minY))
-        case .bottom:
-            sidebar = CGRect(x: screen.minX, y: screen.maxY - t, width: screen.width, height: t)
-            content = content.insetBy(bottom: max(0, content.maxY - (screen.maxY - reserve)))
-        case .hidden:
-            fatalError("handled above")
+        var rest = screen
+        var sidebar: CGRect?
+        if s.sidebarPosition != .hidden {
+            let share = min(max(s.sidebarSize, Settings.sidebarSizeRange.lowerBound), Settings.sidebarSizeRange.upperBound)
+            let t = ((s.sidebarPosition.isVertical ? screen.width : screen.height) * share).rounded()
+            switch s.sidebarPosition {
+            case .left:
+                sidebar = CGRect(x: screen.minX, y: screen.minY, width: t, height: screen.height)
+                rest = rest.insetBy(left: t)
+            case .right:
+                sidebar = CGRect(x: screen.maxX - t, y: screen.minY, width: t, height: screen.height)
+                rest = rest.insetBy(right: t)
+            case .top:
+                sidebar = CGRect(x: screen.minX, y: screen.minY, width: screen.width, height: t)
+                rest = rest.insetBy(top: t)
+            case .bottom:
+                sidebar = CGRect(x: screen.minX, y: screen.maxY - t, width: screen.width, height: t)
+                rest = rest.insetBy(bottom: t)
+            case .hidden:
+                break
+            }
         }
-        sidebar = sidebar.insetBy(dx: s.sidebarInset, dy: s.sidebarInset).nonNegative
-        return Layout(sidebar: sidebar, content: content.nonNegative)
+        let m = s.mainMargins.clamped(to: Settings.spacingRange)
+        let content = rest.insetBy(top: m.top, left: m.left, bottom: m.bottom, right: m.right).nonNegative
+        return Layout(sidebar: sidebar, content: content)
     }
 
     /// The frame for the active window inside `content`.
-    /// A resizable window fills the padded area. A fixed-size one keeps its size and is centred;
+    /// A resizable window fills it. A fixed-size one keeps its size and is centred;
     /// if it is larger than the area it is pinned to the area's top-left corner.
-    public static func windowFrame(content: CGRect, padding p: Insets, windowSize: CGSize, resizable: Bool) -> CGRect {
-        let clamp = { (v: Double) in min(max(v, 0), Settings.maxPadding) }
-        let area = CGRect(x: content.minX + clamp(p.left), y: content.minY + clamp(p.top),
-                          width: content.width - clamp(p.left) - clamp(p.right),
-                          height: content.height - clamp(p.top) - clamp(p.bottom)).nonNegative
-        if resizable { return area.integral }
-        let x = area.minX + max(0, (area.width - windowSize.width) / 2)
-        let y = area.minY + max(0, (area.height - windowSize.height) / 2)
+    public static func windowFrame(content: CGRect, windowSize: CGSize, resizable: Bool) -> CGRect {
+        if resizable { return content.integral }
+        let x = content.minX + max(0, (content.width - windowSize.width) / 2)
+        let y = content.minY + max(0, (content.height - windowSize.height) / 2)
         return CGRect(x: x, y: y, width: windowSize.width, height: windowSize.height).integral
     }
 
     /// Tile frames inside the sidebar, in the sidebar's own coordinate space (origin top-left).
-    /// Tiles keep the content area's aspect ratio, fill the strip's cross axis, and are
-    /// centred along the main axis when they all fit.
+    ///
+    /// Tiles sit inside `padding`, fill the cross axis, keep the content area's aspect ratio for
+    /// their picture (plus `labelHeight` for the title line under it), are `gap` apart (gaps only
+    /// between tiles), and are centred along the main axis when they all fit.
     /// - Returns: the tile rects and the total scrollable length along the main axis.
-    public static func tiles(count: Int, sidebarSize: CGSize, vertical: Bool, spacing: Double, aspect: Double) -> (frames: [CGRect], length: Double) {
+    public static func tiles(count: Int, sidebarSize: CGSize, vertical: Bool, padding: Insets, gap: Double,
+                             aspect: Double, labelHeight: Double = 0) -> (frames: [CGRect], length: Double) {
         guard count > 0, sidebarSize.width > 0, sidebarSize.height > 0 else { return ([], 0) }
-        let aspect = aspect > 0 ? aspect : 16.0 / 10.0     // width / height
-        let cross = vertical ? sidebarSize.width : sidebarSize.height
-        let crossLen = max(0, cross - 2 * spacing)
-        let tileW = vertical ? crossLen : crossLen * aspect
-        let tileH = vertical ? crossLen / aspect : crossLen
-        let step = (vertical ? tileH : tileW) + spacing
-        let used = Double(count) * step + spacing
-        let available = vertical ? sidebarSize.height : sidebarSize.width
-        let lead = used < available ? (available - used) / 2 : 0
-        let frames = (0..<count).map { i -> CGRect in
-            let main = lead + spacing + Double(i) * step
-            return vertical
-                ? CGRect(x: spacing, y: main, width: tileW, height: tileH)
-                : CGRect(x: main, y: spacing, width: tileW, height: tileH)
+        let p = padding.clamped(to: Settings.spacingRange)
+        let gap = min(max(gap, Settings.spacingRange.lowerBound), Settings.spacingRange.upperBound)
+        let aspect = aspect > 0 ? aspect : 16.0 / 10.0     // picture width / height
+        let tileW: Double, tileH: Double
+        if vertical {
+            tileW = max(0, sidebarSize.width - p.left - p.right)
+            tileH = tileW / aspect + labelHeight
+        } else {
+            tileH = max(0, sidebarSize.height - p.top - p.bottom)
+            tileW = max(0, tileH - labelHeight) * aspect
         }
-        return (frames, max(used, available))
+        let tileLen = vertical ? tileH : tileW
+        let leadPad = vertical ? p.top : p.left, trailPad = vertical ? p.bottom : p.right
+        let available = (vertical ? sidebarSize.height : sidebarSize.width) - leadPad - trailPad
+        let used = Double(count) * tileLen + Double(count - 1) * gap
+        let lead = leadPad + max(0, (available - used) / 2)
+        let frames = (0..<count).map { i -> CGRect in
+            let main = lead + Double(i) * (tileLen + gap)
+            return vertical
+                ? CGRect(x: p.left, y: main, width: tileW, height: tileH)
+                : CGRect(x: main, y: p.top, width: tileW, height: tileH)
+        }
+        return (frames, max(used + leadPad + trailPad, vertical ? sidebarSize.height : sidebarSize.width))
+    }
+}
+
+extension LayoutEngine {
+    /// The largest rect of `size`'s aspect ratio centred in `rect` (aspect fit).
+    public static func aspectFit(_ size: CGSize, in rect: CGRect) -> CGRect {
+        guard size.width > 0, size.height > 0, rect.width > 0, rect.height > 0 else { return rect }
+        let scale = min(rect.width / size.width, rect.height / size.height)
+        let w = size.width * scale, h = size.height * scale
+        return CGRect(x: rect.midX - w / 2, y: rect.midY - h / 2, width: w, height: h)
     }
 }
 

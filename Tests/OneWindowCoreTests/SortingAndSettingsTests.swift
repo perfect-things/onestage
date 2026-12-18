@@ -16,50 +16,56 @@ struct W: SortableWindow {
               W(windowID: 4, sortTitle: "Mail Inbox", lastActivated: 0)]
 
     @Test func recentFirstThenStableByID() {
-        #expect(WindowSorting.sorted(ws, by: .recent, manualOrder: []).map(\.windowID) == [1, 3, 2, 4])
+        #expect(WindowSorting.sorted(ws, by: .recent, stripOrder: []).map(\.windowID) == [1, 3, 2, 4])
     }
 
     @Test func alphabeticalIgnoresCase() {
-        #expect(WindowSorting.sorted(ws, by: .alphabetical, manualOrder: []).map(\.windowID) == [4, 2, 3, 1])
+        #expect(WindowSorting.sorted(ws, by: .alphabetical, stripOrder: []).map(\.windowID) == [4, 2, 3, 1])
     }
 
-    @Test func manualKeepsUserOrderAndAppendsNew() {
-        #expect(WindowSorting.sorted(ws, by: .manual, manualOrder: [4, 1, 99]).map(\.windowID) == [4, 1, 2, 3])
+    @Test func stageManagerKeepsStripOrderAndPutsNewFirst() {
+        #expect(WindowSorting.sorted(ws, by: .stageManager, stripOrder: [1, 3]).map(\.windowID) == [4, 2, 1, 3])
     }
 
-    @Test func move() {
-        #expect(WindowSorting.move(3, to: 0, in: [1, 2, 3]) == [3, 1, 2])
-        #expect(WindowSorting.move(1, to: 10, in: [1, 2, 3]) == [2, 3, 1])
+    @Test func swapPutsTheWindowLeftInTheClickedSlot() {
+        // Strip [B, C, D] with A active; click C: A takes C's slot, nothing else moves.
+        #expect(WindowSorting.swapIn(1, for: 3, in: [2, 3, 4]) == [2, 1, 4])
+        // Clicked window had no slot (e.g. activated by ⌘Tab): the window left goes on top.
+        #expect(WindowSorting.swapIn(1, for: 9, in: [2, 3]) == [1, 2, 3])
+        // Nothing was active: the clicked window just leaves the strip.
+        #expect(WindowSorting.swapIn(nil, for: 3, in: [2, 3, 4]) == [2, 4])
     }
+
 }
 
 @Suite struct SettingsTests {
     @Test func roundTrip() throws {
         var s = Settings()
-        s.sidebarPosition = .bottom; s.contentMargins = Insets(right: 100); s.thumbnailMode = .liveSmooth
+        s.sidebarPosition = .bottom; s.mainMargins = Insets(right: 100); s.ordering = .alphabetical
         let back = try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(s))
         #expect(back == s)
     }
 
     @Test func missingAndUnknownFieldsFallBackToDefaults() throws {
-        let json = #"{"sidebarPosition":"right","thumbnailMode":"somethingNew","gap":24}"#
+        let json = #"{"sidebarPosition":"right","ordering":"manual","tileGap":24,"removedSetting":1}"#
         let s = try JSONDecoder().decode(Settings.self, from: Data(json.utf8))
         #expect(s.sidebarPosition == .right)
-        #expect(s.gap == 24)
-        #expect(s.thumbnailMode == .hoverRefresh)
-        #expect(s.sidebarThickness == Settings().sidebarThickness)
+        #expect(s.tileGap == 24)
+        #expect(s.ordering == .stageManager)                    // "manual" no longer exists
+        #expect(s.sidebarSize == Settings().sidebarSize)
     }
 
-    @Test func defaultThumbnailModeIsHoverRefresh() {
-        #expect(Settings().thumbnailMode == .hoverRefresh)
-        #expect(ThumbnailMode.hoverRefresh.liveFPS == nil)
+    @Test func defaults() {
+        #expect(Settings().ordering == .stageManager)
+        #expect(Settings().showMenuBarIcon)
+        #expect(Settings().animationSpeed == .normal)
     }
 
     @MainActor @Test func storePersists() {
         let defaults = UserDefaults(suiteName: "onewindow.tests.\(UUID())")!
         let store = SettingsStore(defaults: defaults)
-        store.settings.gap = 42
-        #expect(SettingsStore(defaults: defaults).settings.gap == 42)
+        store.settings.tileGap = 42
+        #expect(SettingsStore(defaults: defaults).settings.tileGap == 42)
     }
 }
 

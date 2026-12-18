@@ -9,7 +9,7 @@ public protocol SortableWindow {
 }
 
 public enum WindowSorting {
-    public static func sorted<W: SortableWindow>(_ windows: [W], by ordering: WindowOrdering, manualOrder: [UInt32]) -> [W] {
+    public static func sorted<W: SortableWindow>(_ windows: [W], by ordering: WindowOrdering, stripOrder: [UInt32]) -> [W] {
         switch ordering {
         case .recent:
             // Most recent first; never-activated windows keep a stable order by ID after them.
@@ -21,24 +21,26 @@ public enum WindowSorting {
                 let r = a.sortTitle.localizedStandardCompare(b.sortTitle)
                 return r == .orderedSame ? a.windowID < b.windowID : r == .orderedAscending
             }
-        case .manual:
-            // Windows the user placed keep their order; new ones go to the end, newest last.
-            let index = Dictionary(manualOrder.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
+        case .stageManager:
+            // The strip's own order; windows not in it yet (new ones) go first, newest first.
+            let index = Dictionary(stripOrder.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
             return windows.sorted { a, b in
                 switch (index[a.windowID], index[b.windowID]) {
                 case let (x?, y?): return x < y
-                case (_?, nil): return true
-                case (nil, _?): return false
-                case (nil, nil): return a.windowID < b.windowID
+                case (_?, nil): return false
+                case (nil, _?): return true
+                case (nil, nil): return a.windowID > b.windowID
                 }
             }
         }
     }
 
-    /// The manual order after dragging `moved` to position `to` in the currently displayed list.
-    public static func move(_ moved: UInt32, to: Int, in displayed: [UInt32]) -> [UInt32] {
-        var ids = displayed.filter { $0 != moved }
-        ids.insert(moved, at: min(max(0, to), ids.count))
-        return ids
+    /// Stage Manager's rule for a switch: the window left (`outgoing`) takes the slot of the one
+    /// clicked (`incoming`); if the clicked one had no slot, the left one goes to the top.
+    public static func swapIn(_ outgoing: UInt32?, for incoming: UInt32, in order: [UInt32]) -> [UInt32] {
+        var order = order.filter { $0 != outgoing }
+        guard let outgoing else { return order.filter { $0 != incoming } }
+        if let k = order.firstIndex(of: incoming) { order[k] = outgoing } else { order.insert(outgoing, at: 0) }
+        return order
     }
 }

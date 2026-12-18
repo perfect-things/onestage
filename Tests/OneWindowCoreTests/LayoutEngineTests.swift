@@ -7,105 +7,106 @@ import Testing
 
     func settings(_ edit: (inout Settings) -> Void = { _ in }) -> Settings {
         var s = Settings()
-        s.sidebarThickness = 200; s.gap = 10; s.sidebarInset = 0; s.contentMargins = .all(0)
+        s.sidebarSize = 0.1; s.mainMargins = .all(0)
         edit(&s)
         return s
     }
 
-    @Test func leftSidebar() {
+    @Test func leftSidebarIsAnEdgeStripSizedByShare() {
         let l = LayoutEngine.layout(screen: screen, settings: settings())
-        #expect(l.sidebar == CGRect(x: 0, y: 33, width: 200, height: 1084))
-        #expect(l.content == CGRect(x: 210, y: 33, width: 1518, height: 1084))
+        #expect(l.sidebar == CGRect(x: 0, y: 33, width: 173, height: 1084))
+        #expect(l.content == CGRect(x: 173, y: 33, width: 1555, height: 1084))
     }
 
-    @Test func rightSidebarWithRightMarginForDesktopIcons() {
-        let l = LayoutEngine.layout(screen: screen, settings: settings { $0.sidebarPosition = .right; $0.contentMargins = Insets(right: 100) })
-        #expect(l.sidebar == CGRect(x: 1528, y: 33, width: 200, height: 1084))
-        // The sidebar reserve (210) already exceeds the 100 margin, so the larger one wins.
-        #expect(l.content.maxX == 1518)
+    @Test func marginsAddSpaceAroundTheMainWindowOnly() {
+        let l = LayoutEngine.layout(screen: screen, settings: settings { $0.mainMargins = Insets(top: 10, left: 8, bottom: 12, right: 100) })
+        #expect(l.sidebar == CGRect(x: 0, y: 33, width: 173, height: 1084))   // sidebar unchanged
+        #expect(l.content == CGRect(x: 181, y: 43, width: 1447, height: 1062))
     }
 
-    @Test func leftSidebarAndRightMargin() {
-        let l = LayoutEngine.layout(screen: screen, settings: settings { $0.contentMargins = Insets(right: 100) })
-        #expect(l.content == CGRect(x: 210, y: 33, width: 1418, height: 1084))
-    }
-
-    @Test func topAndBottomSidebar() {
-        let top = LayoutEngine.layout(screen: screen, settings: settings { $0.sidebarPosition = .top })
-        #expect(top.sidebar == CGRect(x: 0, y: 33, width: 1728, height: 200))
-        #expect(top.content == CGRect(x: 0, y: 243, width: 1728, height: 874))
-        let bottom = LayoutEngine.layout(screen: screen, settings: settings { $0.sidebarPosition = .bottom })
-        #expect(bottom.sidebar == CGRect(x: 0, y: 917, width: 1728, height: 200))
-        #expect(bottom.content == CGRect(x: 0, y: 33, width: 1728, height: 874))
+    @Test func rightTopAndBottom() {
+        let r = LayoutEngine.layout(screen: screen, settings: settings { $0.sidebarPosition = .right })
+        #expect(r.sidebar == CGRect(x: 1555, y: 33, width: 173, height: 1084))
+        #expect(r.content.maxX == 1555)
+        let t = LayoutEngine.layout(screen: screen, settings: settings { $0.sidebarPosition = .top })
+        #expect(t.sidebar == CGRect(x: 0, y: 33, width: 1728, height: 108))
+        #expect(t.content.minY == 141)
+        let b = LayoutEngine.layout(screen: screen, settings: settings { $0.sidebarPosition = .bottom })
+        #expect(b.sidebar == CGRect(x: 0, y: 1009, width: 1728, height: 108))
+        #expect(b.content.maxY == 1009)
     }
 
     @Test func hiddenSidebarUsesMarginsOnly() {
-        let l = LayoutEngine.layout(screen: screen, settings: settings { $0.sidebarPosition = .hidden; $0.contentMargins = .all(20) })
+        let l = LayoutEngine.layout(screen: screen, settings: settings { $0.sidebarPosition = .hidden; $0.mainMargins = .all(20) })
         #expect(l.sidebar == nil)
         #expect(l.content == CGRect(x: 20, y: 53, width: 1688, height: 1044))
     }
 
-    @Test func sidebarInsetShrinksStripOnly() {
-        let l = LayoutEngine.layout(screen: screen, settings: settings { $0.sidebarInset = 8 })
-        #expect(l.sidebar == CGRect(x: 8, y: 41, width: 184, height: 1068))
-        #expect(l.content.minX == 210)
+    @Test func shareAndMarginsAreClamped() {
+        let l = LayoutEngine.layout(screen: screen, settings: settings { $0.sidebarSize = 0.9; $0.mainMargins = .all(10_000) })
+        #expect(l.sidebar?.width == 864)           // 50 % at most
+        #expect(abs(l.content.minX - 964) < 0.001)       // margins at most 100
     }
 
-    @Test func thicknessIsClamped() {
-        let l = LayoutEngine.layout(screen: screen, settings: settings { $0.sidebarThickness = 5000 })
-        #expect(l.sidebar.map { Double($0.width) } == Settings.thicknessRange.upperBound)
-    }
-
-    @Test func resizableWindowFillsPaddedArea() {
-        let content = CGRect(x: 210, y: 33, width: 1518, height: 1084)
-        let f = LayoutEngine.windowFrame(content: content, padding: Insets(top: 10, left: 20, bottom: 30, right: 40),
-                                         windowSize: CGSize(width: 300, height: 200), resizable: true)
-        #expect(f == CGRect(x: 230, y: 43, width: 1458, height: 1044))
+    @Test func resizableWindowFillsContent() {
+        let c = CGRect(x: 181, y: 43, width: 1447, height: 1062)
+        #expect(LayoutEngine.windowFrame(content: c, windowSize: CGSize(width: 300, height: 200), resizable: true) == c)
     }
 
     @Test func fixedWindowIsCentred() {
-        let content = CGRect(x: 200, y: 0, width: 1000, height: 800)
-        let f = LayoutEngine.windowFrame(content: content, padding: .all(0), windowSize: CGSize(width: 400, height: 300), resizable: false)
-        #expect(f == CGRect(x: 500, y: 250, width: 400, height: 300))
+        let c = CGRect(x: 200, y: 0, width: 1000, height: 800)
+        #expect(LayoutEngine.windowFrame(content: c, windowSize: CGSize(width: 400, height: 300), resizable: false)
+                == CGRect(x: 500, y: 250, width: 400, height: 300))
     }
 
     @Test func oversizedFixedWindowPinnedTopLeft() {
-        let content = CGRect(x: 200, y: 0, width: 300, height: 200)
-        let f = LayoutEngine.windowFrame(content: content, padding: .all(0), windowSize: CGSize(width: 400, height: 300), resizable: false)
-        #expect(f.origin == CGPoint(x: 200, y: 0))
+        let c = CGRect(x: 200, y: 0, width: 300, height: 200)
+        #expect(LayoutEngine.windowFrame(content: c, windowSize: CGSize(width: 400, height: 300), resizable: false).origin
+                == CGPoint(x: 200, y: 0))
     }
 
-    @Test func paddingIsClamped() {
-        let content = CGRect(x: 0, y: 0, width: 1000, height: 1000)
-        let f = LayoutEngine.windowFrame(content: content, padding: .all(10_000), windowSize: .zero, resizable: true)
-        #expect(f == CGRect(x: 200, y: 200, width: 600, height: 600))
-    }
-
-    @Test func tilesCentredWhenTheyFit() {
-        let (frames, length) = LayoutEngine.tiles(count: 2, sidebarSize: CGSize(width: 180, height: 1000), vertical: true, spacing: 10, aspect: 1.6)
+    @Test func gapIsOnlyBetweenTiles() {
+        let (frames, length) = LayoutEngine.tiles(count: 2, sidebarSize: CGSize(width: 180, height: 1000), vertical: true,
+                                                  padding: Insets(top: 10, left: 20, bottom: 10, right: 20), gap: 30, aspect: 1.4)
         #expect(frames.count == 2)
-        #expect(frames[0].width == 160)
+        #expect(frames[0].minX == 20 && frames[0].width == 140)     // padding left/right only
         #expect(frames[0].height == 100)
-        // used = 2 * 110 + 10 = 230, lead = (1000 - 230) / 2 = 385
-        #expect(frames[0].minY == 395)
-        #expect(frames[1].minY == 505)
+        #expect(frames[1].minY - frames[0].maxY == 30)              // the gap
+        // used = 2 × 100 + 30 = 230; centred in 1000 − 20 = 980: lead = 10 + 375
+        #expect(frames[0].minY == 385)
         #expect(length == 1000)
     }
 
     @Test func tilesScrollWhenTheyOverflow() {
-        let (frames, length) = LayoutEngine.tiles(count: 20, sidebarSize: CGSize(width: 180, height: 1000), vertical: true, spacing: 10, aspect: 1.6)
+        let (frames, length) = LayoutEngine.tiles(count: 20, sidebarSize: CGSize(width: 180, height: 1000), vertical: true,
+                                                  padding: .all(10), gap: 10, aspect: 1.6)
         #expect(frames[0].minY == 10)
-        #expect(length == 20 * 110 + 10)
+        #expect(length == 20 * 100 + 19 * 10 + 20)
+    }
+
+    @Test func labelHeightAddsToTileButNotPicture() {
+        let (frames, _) = LayoutEngine.tiles(count: 1, sidebarSize: CGSize(width: 180, height: 1000), vertical: true,
+                                             padding: .all(20), gap: 0, aspect: 1.4, labelHeight: 18)
+        #expect(abs(frames[0].height - 118) < 0.001)
     }
 
     @Test func horizontalTiles() {
-        let (frames, _) = LayoutEngine.tiles(count: 1, sidebarSize: CGSize(width: 1700, height: 120), vertical: false, spacing: 10, aspect: 1.5)
+        let (frames, _) = LayoutEngine.tiles(count: 1, sidebarSize: CGSize(width: 1700, height: 120), vertical: false,
+                                             padding: .all(10), gap: 10, aspect: 1.5)
         #expect(frames[0].height == 100)
         #expect(frames[0].width == 150)
         #expect(frames[0].minY == 10)
     }
 
+    @Test func aspectFitCentresAndKeepsRatio() {
+        let r = LayoutEngine.aspectFit(CGSize(width: 1372, height: 994), in: CGRect(x: 10, y: 20, width: 144, height: 86))
+        #expect(abs(r.width / r.height - 1372.0 / 994.0) < 0.001)
+        #expect(abs(r.height - 86) < 0.001)
+        #expect(abs(r.midX - 82) < 0.001)
+    }
+
     @Test func noTiles() {
-        #expect(LayoutEngine.tiles(count: 0, sidebarSize: CGSize(width: 100, height: 100), vertical: true, spacing: 10, aspect: 1).frames.isEmpty)
+        #expect(LayoutEngine.tiles(count: 0, sidebarSize: CGSize(width: 100, height: 100), vertical: true,
+                                   padding: .all(0), gap: 0, aspect: 1).frames.isEmpty)
     }
 }
