@@ -8,7 +8,8 @@ import CoreGraphics
 ///   windows you switch to; a missing subrole is treated as standard;
 /// - minimized windows and windows of hidden apps are kept. While its app is hidden, AppKit reports
 ///   a normal window's subrole as `AXDialog` (seen on 27.3), so for hidden apps the subrole is
-///   ignored and Wicher's plausible-size floor (200×120) is used instead;
+///   ignored and Wicher's plausible-size floor (200×120) is used instead. A minimized Finder window
+///   reports `AXDialog` too, so minimized dialogs get the same floor;
 /// - for agent (menu-bar) apps, which own many scratch and HUD windows, the window must also be
 ///   plausibly sized and actually shown (on screen, or minimized).
 public enum WindowFilter {
@@ -39,7 +40,7 @@ public enum WindowFilter {
 
     public static func accepts(_ c: Candidate) -> Bool {
         if let layer = c.layer, layer != 0 { return false }
-        if c.appHidden {
+        if c.appHidden || (c.minimized && c.subrole == "AXDialog") {
             guard let s = c.size else { return false }
             return s.width >= minPlausibleSize.width && s.height >= minPlausibleSize.height
         }

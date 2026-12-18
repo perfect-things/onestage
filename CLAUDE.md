@@ -52,6 +52,8 @@ swift test                # unit tests (OneWindowCoreTests, Swift Testing)
   - AppKit sends every click of a multi-click sequence to the view that got the first one, so
     rapid clicks moving across tiles all went to the first tile. `SidebarNSPanel.sendEvent` hit-tests
     each press itself and calls the tile directly. Don't move tile clicks back into `mouseDown`.
+    It hit-tests against `destinations`, not the tile views: a view that slid (or is sliding)
+    can report a stale frame, which sent clicks to the mirrored tile.
   - The switch animation (`SwitchAnimator`) uses Apple's spring (stiffness 289, damping 34, as
     measured by eugene-tea/stage-manager). The incoming window is held back until about 60 % of the
     settle time, then shown under its picture, and the overlay is removed 80 ms later.
@@ -84,8 +86,19 @@ swift test                # unit tests (OneWindowCoreTests, Swift Testing)
   `SettingsStore` (UserDefaults), and the Settings window, laid out like Wicher's (pane
   sidebar + grouped column; `SettingsRows.swift` is copied from Wicher). Panes: General
   (animations, menu bar icon), Sidebar (position, width as % of the screen, padding, gap between
-  tiles, order, icons, badges), Main Window (margins), About. Number boxes with steppers are
+  tiles, order, icons, badges), Main Window (keep maximised, margins), About. Number boxes with steppers are
   clamped to 0–100.
+- Keeping the sidebar's space free: macOS has no API to reserve screen space (`visibleFrame`
+  only excludes the menu bar and Dock). The tracker reports the active window's AX moved and
+  resized notifications. Once the mouse is released (polled, so the user's drag isn't fought),
+  `WindowManager.reconcile` puts the window back in the main area at once. That also covers
+  zoom, tiling and app-initiated moves. Electron apps apply a resize asynchronously and can undo
+  the correction, so it is re-checked after 0.2, 0.3, 0.4, 0.5 and 0.6 s and redone until it holds;
+  notifications during that run are left to the checks. Frames within 2 pt count as placed
+  (Finder settles at 1009 of 1010).
+  This is the "Keep maximised" setting (Main Window, on by default). Off, it works like
+  eugene-tea/stage-manager: the window keeps its own frame (`knownFrame` follows the user's moves)
+  and is only moved or shrunk into the main area when OneWindow places it (`LayoutEngine.fit`).
 - Sidebar geometry: an edge strip (`sidebarSize` × screen), tiles inside `sidebarPadding`, with
   `tileGap` only *between* tiles. The main window's four `mainMargins` are the only space around
   it; the margin on the sidebar's side is the gap to the sidebar.

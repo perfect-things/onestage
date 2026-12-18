@@ -249,6 +249,7 @@ struct MainWindowPane: View {
     var body: some View {
         SettingsForm {
             SettingsSection {
+                SettingToggle("Keep maximised", hint: "On: the active window fills the main area and goes back there after you move or resize it. Off: it keeps its own size and place, and is only moved or shrunk to clear the sidebar when you switch to it.", isOn: $store.settings.keepMainWindowMaximised)
                 LabeledContent {
                     InsetsField(insets: $store.settings.mainMargins)
                 } label: {

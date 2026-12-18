@@ -109,4 +109,24 @@ import Testing
         #expect(LayoutEngine.tiles(count: 0, sidebarSize: CGSize(width: 100, height: 100), vertical: true,
                                    padding: .all(0), gap: 0, aspect: 1).frames.isEmpty)
     }
+
+    @Test func fitLeavesAWindowInsideAlone() {
+        let content = CGRect(x: 200, y: 40, width: 1000, height: 800)
+        let f = CGRect(x: 300, y: 100, width: 500, height: 400)
+        #expect(LayoutEngine.fit(f, into: content, resizable: true) == f)
+    }
+
+    @Test func fitMovesAWindowOffTheSidebar() {
+        let content = CGRect(x: 200, y: 40, width: 1000, height: 800)
+        let f = CGRect(x: 50, y: 100, width: 500, height: 400)
+        #expect(LayoutEngine.fit(f, into: content, resizable: true) == CGRect(x: 200, y: 100, width: 500, height: 400))
+    }
+
+    @Test func fitShrinksAResizableWindowThatIsTooBig() {
+        let content = CGRect(x: 200, y: 40, width: 1000, height: 800)
+        let f = CGRect(x: 0, y: 0, width: 1400, height: 900)
+        #expect(LayoutEngine.fit(f, into: content, resizable: true) == content)
+        // A fixed-size one keeps its size, pinned to the top-left corner.
+        #expect(LayoutEngine.fit(f, into: content, resizable: false) == CGRect(x: 200, y: 40, width: 1400, height: 900))
+    }
 }

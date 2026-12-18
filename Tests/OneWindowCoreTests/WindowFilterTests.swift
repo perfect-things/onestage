@@ -44,6 +44,11 @@ import Testing
         #expect(WindowFilter.accepts(c(subrole: "AXDialog", hidden: true, onScreen: false, size: CGSize(width: 1372, height: 994))))
     }
 
+    @Test func minimizedWindowReportedAsDialogIsKept() {
+        // Measured: a minimized Finder window reports AXDialog.
+        #expect(WindowFilter.accepts(c(subrole: "AXDialog", minimized: true, onScreen: false, size: CGSize(width: 1416, height: 1009))))
+    }
+
     @Test func hiddenAppTinyWindowIsRejected() {
         #expect(!WindowFilter.accepts(c(subrole: "AXDialog", hidden: true, onScreen: false, size: CGSize(width: 100, height: 60))))
     }

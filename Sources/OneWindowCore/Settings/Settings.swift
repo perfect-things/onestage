@@ -60,6 +60,10 @@ public struct Settings: Codable, Equatable, Sendable {
     // Main window
     /// Space around the active window. The margin on the sidebar's side is also the gap to it.
     public var mainMargins: Insets = .all(8)
+    /// On: the active window fills the main area and is put back after every move or resize.
+    /// Off: it keeps its own frame and is only moved or shrunk into the main area when
+    /// OneWindow places it (like eugene-tea/stage-manager); the user's own moves are left alone.
+    public var keepMainWindowMaximised: Bool = true
 
     public init() {}
 
@@ -82,6 +86,7 @@ public struct Settings: Codable, Equatable, Sendable {
         showAppIcons = (try? c.decode(Bool.self, forKey: .showAppIcons)) ?? d.showAppIcons
         showBadges = (try? c.decode(Bool.self, forKey: .showBadges)) ?? d.showBadges
         mainMargins = (try? c.decode(Insets.self, forKey: .mainMargins)) ?? d.mainMargins
+        keepMainWindowMaximised = (try? c.decode(Bool.self, forKey: .keepMainWindowMaximised)) ?? d.keepMainWindowMaximised
     }
 }
 

@@ -138,6 +138,8 @@ final class WindowTracker {
     var rejections: [String]?
     /// Called after the window list changed (added, removed, retitled, minimized, hidden).
     var onChange: (() -> Void)?
+    /// Called when a managed window was moved or resized (by the user, the app, zoom, tiling).
+    var onGeometryChange: ((UInt32) -> Void)?
     /// Called when the user (or an app) focused a managed window by any means: ⌘Tab, Dock, click.
     var onFocus: ((UInt32) -> Void)?
 
@@ -385,6 +387,7 @@ final class WindowTracker {
         kAXWindowCreatedNotification, kAXUIElementDestroyedNotification, kAXFocusedWindowChangedNotification,
         kAXMainWindowChangedNotification, kAXTitleChangedNotification,
         kAXWindowMiniaturizedNotification, kAXWindowDeminiaturizedNotification,
+        kAXWindowMovedNotification, kAXWindowResizedNotification,
     ]
 
     private func observe(_ pid: pid_t) {
@@ -395,8 +398,9 @@ final class WindowTracker {
             let name = note as String
             var pid: pid_t = 0
             AXUIElementGetPid(element, &pid)
+            let wid = AXPrivate.windowID(of: element)
             // The run-loop source is on the main run loop.
-            MainActor.assumeIsolated { tracker.handle(name, pid: pid) }
+            MainActor.assumeIsolated { tracker.handle(name, pid: pid, window: wid) }
         }
         var obs: AXObserver?
         guard AXObserverCreate(pid, callback, &obs) == .success, let obs else { return }
@@ -406,10 +410,13 @@ final class WindowTracker {
         observers[pid] = obs
     }
 
-    private func handle(_ name: String, pid: pid_t) {
+    private func handle(_ name: String, pid: pid_t, window: CGWindowID?) {
         switch name {
         case kAXFocusedWindowChangedNotification, kAXMainWindowChangedNotification:
             focusedWindowMayHaveChanged()
+        case kAXWindowMovedNotification, kAXWindowResizedNotification:
+            // Geometry only: no rescan. The manager keeps the active window in the main area.
+            if let window, windows[window] != nil { onGeometryChange?(window) }
         default:
             scheduleRefresh(pid: pid > 0 ? pid : nil)
         }

@@ -50,6 +50,17 @@ public enum LayoutEngine {
         return CGRect(x: x, y: y, width: windowSize.width, height: windowSize.height).integral
     }
 
+    /// `frame` moved, and shrunk if it must be, just enough to lie inside `content`; a frame
+    /// already inside is returned as it is. A fixed-size window keeps its size (pinned to the
+    /// area's top-left corner if it is larger).
+    public static func fit(_ frame: CGRect, into content: CGRect, resizable: Bool) -> CGRect {
+        var size = frame.size
+        if resizable { size = CGSize(width: min(size.width, content.width), height: min(size.height, content.height)) }
+        let x = max(content.minX, min(frame.minX, content.maxX - size.width))
+        let y = max(content.minY, min(frame.minY, content.maxY - size.height))
+        return CGRect(x: x, y: y, width: size.width, height: size.height).integral
+    }
+
     /// Tile frames inside the sidebar, in the sidebar's own coordinate space (origin top-left).
     ///
     /// Tiles sit inside `padding`, fill the cross axis, keep the content area's aspect ratio for

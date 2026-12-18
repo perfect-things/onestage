@@ -33,6 +33,14 @@ final class WindowManager {
     /// The sidebar's order under "Like Stage Manager" (in memory: window IDs don't survive a
     /// relaunch of the apps anyway).
     private var stripOrder: [UInt32] = []
+    /// Polls for the mouse release while the user drags or resizes the active window.
+    private var releaseWatch: Timer?
+    /// The next check of the active window's frame after a correction.
+    private var pendingCheck: DispatchWorkItem?
+
+    private static func nearlyEqual(_ a: CGRect, _ b: CGRect) -> Bool {
+        abs(a.minX - b.minX) <= 2 && abs(a.minY - b.minY) <= 2 && abs(a.width - b.width) <= 2 && abs(a.height - b.height) <= 2
+    }
     /// Apps we hid and windows we put away, restored on pause/quit.
     private var hiddenByUs = Set<pid_t>()
     private var putAwayByUs = Set<UInt32>()
@@ -47,6 +55,7 @@ final class WindowManager {
         self.store = store
         tracker.onChange = { [weak self] in self?.windowsChanged() }
         tracker.onFocus = { [weak self] id in self?.focused(id) }
+        tracker.onGeometryChange = { [weak self] id in self?.geometryChanged(id) }
         thumbnails.onUpdate = { [weak self] id in
             guard let self else { return }
             sidebar.setThumbnail(id, thumbnails.cache[id]?.layerContents)
@@ -360,10 +369,71 @@ final class WindowManager {
         relayoutSidebar()
     }
 
-    /// Where `w` goes in the content area.
+    // MARK: - Keeping the sidebar's space free
+
+    /// The active window was moved or resized (a drag, a resize, zoom, macOS tiling, the app).
+    /// macOS can't reserve screen space, so the window goes back to the main area ("Keep
+    /// maximised"), or, with it off, the user's frame is remembered.
+    ///
+    /// The correction is immediate once the mouse is up. Some apps (Electron: VS Code, Fastmail)
+    /// apply a resize asynchronously and can undo it, so it is then checked at growing intervals
+    /// (`checkDelays`) and redone until the frame holds. Notifications during that run (our own
+    /// echoes, the app's late resizes) are left to the checks.
+    private func geometryChanged(_ id: UInt32) {
+        guard running, id == activeID else { return }
+        if NSEvent.pressedMouseButtons & 1 != 0 {
+            // The user is dragging: drop any running checks and act once the mouse is released.
+            pendingCheck?.cancel()
+            pendingCheck = nil
+            guard releaseWatch == nil else { return }
+            releaseWatch = Timer.scheduledTimer(withTimeInterval: 0.03, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, NSEvent.pressedMouseButtons & 1 == 0 else { return }
+                    self.releaseWatch?.invalidate()
+                    self.releaseWatch = nil
+                    self.reconcile(id, check: 0)
+                }
+            }
+            return
+        }
+        guard pendingCheck == nil else { return }
+        reconcile(id, check: 0)
+    }
+
+    /// Seconds before each re-check after a correction; after the last one the window is left be.
+    private static let checkDelays: [Double] = [0.2, 0.3, 0.4, 0.5, 0.6]
+
+    private func reconcile(_ id: UInt32, check: Int) {
+        pendingCheck = nil
+        guard running, id == activeID, let w = tracker.windows[id], let live = w.liveFrame?.integral else { return }
+        guard store.settings.keepMainWindowMaximised else {
+            tracker.setKnownFrame(id, live)
+            return
+        }
+        let target = targetFrame(for: w)
+        // Some windows settle a point off (Finder takes 1009 of 1010): close enough.
+        if Self.nearlyEqual(live, target) { tracker.setKnownFrame(id, live); return }
+        guard check < Self.checkDelays.count else {
+            perfLog.notice("the active window doesn't take the main area's frame; leaving it at \(String(describing: live), privacy: .public)")
+            tracker.setKnownFrame(id, live)
+            return
+        }
+        w.setFrame(target)
+        tracker.setKnownFrame(id, target)
+        perfLog.notice("put the active window back in the main area (check \(check), was \(String(describing: live), privacy: .public))")
+        let item = DispatchWorkItem { [weak self] in self?.reconcile(id, check: check + 1) }
+        pendingCheck = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.checkDelays[check], execute: item)
+    }
+
+    /// Where `w` goes in the content area: filling it, or (with "Keep maximised" off) its own
+    /// frame moved or shrunk just enough to fit.
     private func targetFrame(for w: ManagedWindow) -> CGRect {
         let s = store.settings
         layout = LayoutEngine.layout(screen: ScreenGeometry.usableArea, settings: s)
+        if !s.keepMainWindowMaximised, let known = w.knownFrame {
+            return LayoutEngine.fit(known, into: layout.content, resizable: w.isResizable)
+        }
         let size = w.knownFrame?.size ?? layout.content.size
         return LayoutEngine.windowFrame(content: layout.content, windowSize: size, resizable: w.isResizable)
     }
@@ -373,7 +443,7 @@ final class WindowManager {
         layout = LayoutEngine.layout(screen: ScreenGeometry.usableArea, settings: store.settings)
         guard let id = activeID, let w = tracker.windows[id] else { return }
         let target = targetFrame(for: w)
-        if w.knownFrame?.integral != target {
+        if w.knownFrame.map({ !Self.nearlyEqual($0.integral, target) }) ?? true {
             w.setFrame(target)
             tracker.setKnownFrame(id, target)
         }

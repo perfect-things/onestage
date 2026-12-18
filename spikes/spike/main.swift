@@ -544,6 +544,16 @@ Task {
                 CGImageDestinationAddImage(dest, img, nil); CGImageDestinationFinalize(dest)
                 log("save: wrote \(out) \(img.width)x\(img.height)")
             }
+        case "axmove":
+            // Move (and optionally resize) the focused window of an app: --bundle <id> --x N --y N [--w N --h N]
+            guard let target = arg("--bundle"), let app = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == target }),
+                  let win: AXUIElement = axGet(AXUIElementCreateApplication(app.processIdentifier), kAXFocusedWindowAttribute) else { log("axmove: no window"); break }
+            let before = "\(axPoint(win).map { "\($0)" } ?? "?") \(axSize(win).map { "\($0)" } ?? "?")"
+            axSetPoint(win, CGPoint(x: argInt("--x", 0), y: argInt("--y", 40)))
+            if let w = arg("--w").flatMap(Int.init), let h = arg("--h").flatMap(Int.init) { axSetSize(win, CGSize(width: w, height: h)) }
+            log("axmove: before \(before) right after \(axPoint(win).map { "\($0)" } ?? "?")")
+            try await Task.sleep(nanoseconds: 1_000_000_000)
+            log("axmove: 1 s later \(axPoint(win).map { "\($0)" } ?? "?") \(axSize(win).map { "\($0)" } ?? "?")")
         case "list": try await modeList()
         case "thumbs": try await modeThumbs()
         case "hidetest": try await modeHideTest()

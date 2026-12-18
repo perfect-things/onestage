@@ -48,6 +48,12 @@ final class SidebarPanel {
         scroll.scrollerStyle = .overlay
         scroll.documentView = document
         panel.contentView = scroll
+        (panel as? SidebarNSPanel)?.tileAt = { [weak self] point in
+            guard let self else { return nil }
+            let p = self.document.convert(point, from: nil)
+            guard let id = self.order.first(where: { self.destinations[$0]?.contains(p) == true }) else { return nil }
+            return self.tiles[id]
+        }
         // A tracking area owned by a plain object: no extra view in the hierarchy.
         pointerWatcher.onEnter = { [weak self] in self?.onPointerEnter?() }
         scroll.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
@@ -144,14 +150,15 @@ private final class FlippedView: NSView { override var isFlipped: Bool { true } 
 /// the first one, so rapid clicks moving from tile to tile all went to the first tile — by then
 /// the active window — and did nothing (measured: clickCount up to 10, every press to one tile).
 private final class SidebarNSPanel: NSPanel {
+    /// The tile under a point in window coordinates.
+    var tileAt: ((NSPoint) -> TileView?)?
+
     override func sendEvent(_ event: NSEvent) {
-        if event.type == .leftMouseDown, let root = contentView {
-            var view = root.hitTest(root.convert(event.locationInWindow, from: nil))
-            while let v = view, !(v is TileView) { view = v.superview }
-            if let tile = view as? TileView {
-                tile.press()
-                return
-            }
+        // Hit-test against where tiles are going, not their views: a sliding tile's view still
+        // reports its old frame, so the click would go to the tile that used to be there.
+        if event.type == .leftMouseDown, let tile = tileAt?(event.locationInWindow) {
+            tile.press()
+            return
         }
         super.sendEvent(event)
     }
