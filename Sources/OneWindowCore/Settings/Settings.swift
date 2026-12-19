@@ -25,6 +25,8 @@ public enum WindowOrdering: String, Codable, CaseIterable, Sendable {
     /// so no other tile moves; new windows go to the top.
     case stageManager
     case recent, alphabetical
+    /// The user's own order, made by dragging tiles (`ManualOrder`).
+    case manual
 }
 
 public enum AnimationSpeed: String, Codable, CaseIterable, Sendable {

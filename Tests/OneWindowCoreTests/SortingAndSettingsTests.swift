@@ -87,11 +87,11 @@ struct W: SortableWindow {
     }
 
     @Test func missingAndUnknownFieldsFallBackToDefaults() throws {
-        let json = #"{"sidebarPosition":"right","ordering":"manual","tileGap":24,"removedSetting":1}"#
+        let json = #"{"sidebarPosition":"right","ordering":"someday","tileGap":24,"removedSetting":1}"#
         let s = try JSONDecoder().decode(Settings.self, from: Data(json.utf8))
         #expect(s.sidebarPosition == .right)
         #expect(s.tileGap == 24)
-        #expect(s.ordering == .stageManager)                    // "manual" no longer exists
+        #expect(s.ordering == .stageManager)                    // "someday" no longer exists
         #expect(s.sidebarSize == Settings().sidebarSize)
     }
 

@@ -55,6 +55,15 @@ final class WindowManager {
     /// The sidebar's order under "Like Stage Manager" (in memory: window IDs don't survive a
     /// relaunch of the apps anyway).
     var stripOrder: [UInt32] = []
+    /// The user's own order, used while that ordering is chosen.
+    var manualOrder = ManualOrder() {
+        didSet {
+            guard manualOrder != oldValue, let data = try? JSONEncoder().encode(manualOrder) else { return }
+            UserDefaults.standard.set(data, forKey: Self.manualOrderKey)
+        }
+    }
+    private static let manualOrderKey = "manualOrder.v1"
+    var isManual: Bool { store.settings.ordering == .manual }
     /// Polls for the mouse release while the user drags or resizes the active window.
     private var releaseWatch: Timer?
     /// The next check of each active window's frame after a correction.
@@ -82,6 +91,8 @@ final class WindowManager {
 
     init(store: SettingsStore) {
         self.store = store
+        if let data = UserDefaults.standard.data(forKey: Self.manualOrderKey),
+           let saved = try? JSONDecoder().decode(ManualOrder.self, from: data) { manualOrder = saved }
         tracker.onChange = { [weak self] in self?.windowsChanged() }
         tracker.onFocus = { [weak self] id in self?.focused(id) }
         tracker.onGeometryChange = { [weak self] id in self?.geometryChanged(id) }
@@ -209,10 +220,15 @@ final class WindowManager {
         }
 
         sidebar.revealAllTiles()   // an interrupted switch may have left one empty
+        // A dragged pair: each window's picture starts from its half.
+        func start(_ member: UInt32) -> CGRect? {
+            guard let from, incoming.count == 2 else { return from }
+            return LayoutEngine.half(of: from, member == incoming[0] ? .left : .right, gap: 0)
+        }
         let arriving = incoming.map { member -> Arrival in
             let image = picture(member)
             return Arrival(id: member, image: image,
-                           from: from ?? sidebar.tileFrame(member, fitting: image.map { CGSize(width: $0.width, height: $0.height) }))
+                           from: start(member) ?? sidebar.tileFrame(member, fitting: image.map { CGSize(width: $0.width, height: $0.height) }))
         }
         let leaving = activeIDs
         lastOutgoing = activeID
@@ -353,6 +369,7 @@ final class WindowManager {
         // ignore focus reports for a moment (no window is "clicked").
         clicked = (0, t0)
         if store.settings.ordering == .stageManager { stripOrder = WindowSorting.insert(pairs.tileID(of: id), at: slot, in: stripOrder) }
+        if isManual, from != nil { placeInManualOrder(leaving, at: slot) }   // dragged there
         activeID = nil
         foldedID = id
         relayoutSidebar(springSpeed: springSpeed)
@@ -883,7 +900,8 @@ final class WindowManager {
         // Like Stage Manager, the active window has no tile. A pair has one, its left window's.
         let active = activeIDs
         let listed = tracker.windows.values.filter { !active.contains($0.windowID) && pairs.tileID(of: $0.windowID) == $0.windowID }
-        let ordered = WindowSorting.sorted(Array(listed), by: s.ordering, stripOrder: stripOrder)
+        if s.ordering == .manual { updateManualOrder() }
+        let ordered = WindowSorting.sorted(Array(listed), by: s.ordering, stripOrder: s.ordering == .manual ? manualOrder.ids : stripOrder)
         if s.ordering == .stageManager { stripOrder = ordered.map(\.windowID) }
         let models = ordered.map { w in
             let members = pairs.members(with: w.windowID).compactMap { tracker.windows[$0] }
@@ -894,6 +912,18 @@ final class WindowManager {
         let aspect = layout.content.height > 0 ? layout.content.width / layout.content.height : 1.6
         sidebar.update(models, padding: s.sidebarPadding, gap: s.tileGap, aspect: aspect, covered: layout.covered,
                        springSpeed: springSpeed) { [thumbnails] id in thumbnails.cache[id]?.layerContents }
+    }
+
+    /// New windows are taken in as the sidebar shows them now, so choosing "Manual" the first time
+    /// changes nothing.
+    private func updateManualOrder() {
+        let shown = sidebar.orderedIDs.flatMap { pairs.members(with: $0) }
+        let index = Dictionary(shown.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
+        let windows = tracker.windows.values.sorted {
+            let a = index[$0.windowID] ?? .max, b = index[$1.windowID] ?? .max
+            return a != b ? a < b : $0.windowID < $1.windowID
+        }
+        manualOrder.update(windows.map { .init(id: $0.windowID, app: $0.bundleID ?? $0.appName) })
     }
 
     /// The Dock badge of the window's app: every window of an app shows it.

@@ -56,7 +56,7 @@ Grouping uses a **plain drag** on a tile (decided 2026-12-19, after a first vers
 | Restart | Groups are forgotten, like the sidebar order (window IDs don't survive) |
 | Pause and Quit | Both windows are restored, as single ones are now |
 
-Reordering tiles by dragging inside the sidebar (an existing TODO) can later use the same drag code.
+Reordering tiles by dragging inside the sidebar uses the same drag code ("Manual" order).
 
 ## Sidebar tile
 
@@ -71,7 +71,7 @@ Reordering tiles by dragging inside the sidebar (an existing TODO) can later use
 - A press records the tile and waits: moving more than 4 pt drags it, releasing before that switches to it. The switch
   therefore starts later by as long as the button is held. The log has it for every click ("tile held for N ms").
 - A click whose pointer slips becomes a drag. If it never left the sidebar and is released on its own tile, it still switches.
-- A group's tile can't be dragged; releasing it always switches to it.
+- A group's tile can be dragged as well: dropped in the main area it opens, as with a click. In the "Manual" order, dragging any tile inside the sidebar moves it.
 - The first version (commit `97d2a3d`) needed ⌥ at the press and switched on press without it. Dropped after trying both:
   the user's clicks are held for about 0.1 s, which is fast enough. Its side effect was that on a **title bar**, macOS uses ⌥-drag for its own tiling. Someone who holds ⌥
   there by habit gets that, and OneWindow puts the window back about a second later. Tiles aren't affected.

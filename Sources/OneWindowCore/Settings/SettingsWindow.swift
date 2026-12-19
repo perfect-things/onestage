@@ -231,10 +231,11 @@ struct SidebarPane: View {
                         .init(value: WindowOrdering.stageManager, title: "Stage Manager"),
                         .init(value: .recent, title: "Recent"),
                         .init(value: .alphabetical, title: "Alphabetical"),
+                        .init(value: .manual, title: "Manual"),
                     ], selection: $store.settings.ordering)
                 } label: {
                     SettingLabel("Window order",
-                                 hint: "Stage Manager: the window you leave takes the place of the one you click, so nothing else moves.")
+                                 hint: "Stage Manager: the window you leave takes the place of the one you click, so nothing else moves. Manual: drag windows up and down in the sidebar to order them.")
                 }
                 SettingToggle("Show app icons", isOn: $store.settings.showAppIcons)
                 SettingToggle("Show notification badges", isOn: $store.settings.showBadges)

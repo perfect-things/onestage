@@ -27,7 +27,7 @@ final class SidebarPanel {
     var onClose: ((UInt32) -> Void)? {
         didSet { (panel as? SidebarNSPanel)?.onClose = onClose }
     }
-    /// Called when a single window's tile is dragged.
+    /// Called when a tile is dragged.
     var onDrag: ((UInt32) -> Void)? {
         didSet { (panel as? SidebarNSPanel)?.onTileDrag = onDrag }
     }
@@ -106,6 +106,7 @@ final class SidebarPanel {
 
     /// Shows the close button of the window under the pointer, and only that one.
     private func updateHover() {
+        guard NSEvent.pressedMouseButtons & 1 == 0 else { return }   // a click or drag is under way
         let point = panel.mouseLocationOutsideOfEventStream
         let inside = panel.isVisible && scroll.frame.contains(point)
         let hovered = inside ? hit(point) : nil
@@ -167,6 +168,7 @@ final class SidebarPanel {
 
     private func tile(of id: UInt32) -> TileView? { tileOf[id].flatMap { tiles[$0] } }
 
+    static var pairGap: CGFloat { TileView.pairGap }
     /// Corner radius of a tile's picture; flights end on it.
     static var tileCornerRadius: CGFloat { TileView.cornerRadius }
 
@@ -191,11 +193,29 @@ final class SidebarPanel {
         document.convert(panel.convertPoint(fromScreen: ScreenGeometry.toAppKit(CGRect(origin: point, size: .zero)).origin), from: nil)
     }
 
-    /// Where in the strip a window dropped at `point` (AX coordinates) goes.
-    func slot(at point: CGPoint) -> Int {
+    /// Where in the strip a window dropped at `point` (AX coordinates) goes, counted without the
+    /// tile `dragged`.
+    func slot(at point: CGPoint, excluding dragged: UInt32? = nil) -> Int {
         let p = documentPoint(point)
-        return order.count { id in destinations[id].map { vertical ? $0.midY < p.y : $0.midX < p.x } ?? false }
+        return order.filter { $0 != dragged }.count { id in destinations[id].map { vertical ? $0.midY < p.y : $0.midX < p.x } ?? false }
     }
+
+    /// Scrolls on while a tile is dragged near either end of a strip that doesn't fit. Called for
+    /// every step of the drag (120 a second).
+    func scrollNearEnds(_ point: CGPoint) {
+        let clip = scroll.contentView, p = scroll.convert(panel.convertPoint(fromScreen: ScreenGeometry.toAppKit(CGRect(origin: point, size: .zero)).origin), from: nil)
+        let length = vertical ? clip.bounds.height : clip.bounds.width
+        let limit = (vertical ? document.frame.height : document.frame.width) - length
+        guard limit > 0 else { return }
+        let along = vertical ? (scroll.isFlipped ? p.y : scroll.bounds.height - p.y) : p.x
+        let step: CGFloat = along < Self.scrollZone ? -5 : along > length - Self.scrollZone ? 5 : 0
+        let now = vertical ? clip.bounds.minY : clip.bounds.minX, next = min(max(now + step, 0), limit)
+        guard next != now else { return }
+        clip.scroll(to: vertical ? NSPoint(x: 0, y: next) : NSPoint(x: next, y: 0))
+        scroll.reflectScrolledClipView(clip)
+    }
+    /// Reaches past the menu bar and the Dock, which cover the strip's ends.
+    private static let scrollZone: CGFloat = 110
 
     /// The picture size of a tile, for a window that has none.
     var pictureSize: CGSize {
@@ -212,11 +232,12 @@ final class SidebarPanel {
     /// part of the sidebar; nil if it has no tile or the sidebar is hidden.
     /// - Parameter fitting: the picture's size; the rect is then the aspect-fit rect the tile
     ///   draws that picture in, so a flying picture ends (or starts) exactly on the tile's own.
-    func tileFrame(_ id: UInt32, fitting size: CGSize? = nil) -> CGRect? {
+    /// - Parameter wholeTile: for a pair, both pictures' area instead of that of window `id`.
+    func tileFrame(_ id: UInt32, fitting size: CGSize? = nil, wholeTile: Bool = false) -> CGRect? {
         guard panel.isVisible, let tileID = tileOf[id], let dest = destinations[tileID] else { return nil }
         // The picture part of the tile: everything above the title line (document is flipped).
         var picture = NSRect(x: dest.minX, y: dest.minY, width: dest.width, height: max(0, dest.height - TileView.labelHeight - 2))
-        if let view = tiles[tileID] { picture = view.area(of: id, in: picture) }
+        if !wholeTile, let view = tiles[tileID] { picture = view.area(of: id, in: picture) }
         if let size { picture = LayoutEngine.aspectFit(size, in: picture) }
         let onScreen = panel.convertToScreen(document.convert(picture, to: nil))
         return ScreenGeometry.toAX(onScreen)
@@ -243,7 +264,7 @@ private final class SidebarNSPanel: NSPanel {
     /// The tiles move after a close, so the second click of a double-click would hit something else:
     /// another close button, or empty space, which folds the active window. It is ignored.
     private static let closePause: TimeInterval = 0.5
-    /// Called once when a pressed tile (a single window's) moves further than `dragSlack`.
+    /// Called once when a pressed tile moves further than `dragSlack`.
     var onTileDrag: ((UInt32) -> Void)?
     /// The pressed tile: the release switches to it, unless the press became a drag.
     private var held: (tile: TileView, at: NSPoint, since: TimeInterval)?
@@ -276,7 +297,7 @@ private final class SidebarNSPanel: NSPanel {
         if let held {
             if event.type == .leftMouseDragged {
                 let p = event.locationInWindow
-                guard !held.tile.isPair, hypot(p.x - held.at.x, p.y - held.at.y) > Self.dragSlack else { return }
+                guard hypot(p.x - held.at.x, p.y - held.at.y) > Self.dragSlack else { return }
                 self.held = nil
                 onTileDrag?(held.tile.windowID)
                 return
@@ -351,7 +372,7 @@ private final class TileView: NSView {
     /// Space between a badge or close button and its picture's edges.
     private static let badgeInset: CGFloat = 5
     /// Space between a pair's two pictures.
-    private static let pairGap: CGFloat = 4
+    static let pairGap: CGFloat = 4
 
     func configure(_ m: TileModel) {
         label.stringValue = m.title
@@ -493,5 +514,4 @@ private final class TileView: NSView {
     override func mouseDown(with event: NSEvent) {}
     override func mouseUp(with event: NSEvent) {}
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    // TODO: drag & drop reordering (manual order) — WindowSorting.move does the bookkeeping.
 }

@@ -21,7 +21,7 @@ public enum WindowSorting {
                 let r = a.sortTitle.localizedStandardCompare(b.sortTitle)
                 return r == .orderedSame ? a.windowID < b.windowID : r == .orderedAscending
             }
-        case .stageManager:
+        case .stageManager, .manual:
             // The strip's own order; windows not in it yet (new ones) go first, newest first.
             let index = Dictionary(stripOrder.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
             return windows.sorted { a, b in

@@ -144,6 +144,11 @@ swift test                # unit tests (OneWindowCoreTests, Swift Testing)
   - Un-minimizing a same-app partner takes the focus a moment later: `keepFocus` gives it back.
   - To drive it: `spikes` mode `drag` (`--path`, `--option`, `--clicks`, `--slip`, `--cmdtab`, `--shots`) with Ticker windows.
     It clicks whatever is on screen, so check that OneWindow is running first.
+- "Manual" order (`Windows/ManualOrder`, pure and tested): the user's own order, kept apart from `stripOrder` and saved in
+  UserDefaults (`manualOrder.v1`). Every window has a place, the active ones too, so switching never changes the order. An
+  app keeps one place after its last window is gone, since window IDs don't survive a relaunch. A pair's windows are
+  neighbours. Dragging a tile inside the sidebar reorders live (`WindowManager.reorder`, only in this order); Esc restores
+  `Drag.orderBefore`. A pair's tile can be dragged too: in the main area it opens like a click.
 - `Windows/DockBadges`: the Dock's badges by bundle ID, read from the Dock's AX tree (`AXStatusLabel`) every 3 s off the
   main thread, since the Dock sends no notice. Drawn by `BadgeView` in each picture's top right corner; every window of an
   app shows its badge. Changes go through `SidebarPanel.setBadge`, not a relayout, which would cut tile slides short.
