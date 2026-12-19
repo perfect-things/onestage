@@ -38,6 +38,16 @@ public enum WindowFilter {
     /// Wicher's `isPlausibleWindow` floor, for windows whose subrole can't be trusted.
     public static let minPlausibleSize = CGSize(width: 200, height: 120)
 
+    /// Smallest floating window taken for a picture-in-picture video; smaller ones are tooltips and badges.
+    public static let minPictureInPictureSize = CGSize(width: 160, height: 90)
+
+    /// Whether an on-screen window looks like a picture-in-picture video: visible, floating above
+    /// normal windows, and big enough. Its title would say so, but is translated.
+    public static func isPictureInPicture(layer: Int, size: CGSize, alpha: Double) -> Bool {
+        layer == Int(CGWindowLevelForKey(.floatingWindow)) && alpha > 0
+            && size.width >= minPictureInPictureSize.width && size.height >= minPictureInPictureSize.height
+    }
+
     public static func accepts(_ c: Candidate) -> Bool {
         if let layer = c.layer, layer != 0 { return false }
         if c.appHidden || (c.minimized && c.subrole == "AXDialog") {

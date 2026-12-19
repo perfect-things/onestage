@@ -519,10 +519,21 @@ final class WindowManager {
     /// Finder is never hidden: it owns the Desktop (stage-manager learned the same).
     /// Menu-bar (agent) apps can't be hidden: macOS ignores hide() for them, so their
     /// windows (Wicher's Settings) are minimized like any single window.
+    /// Nor is an app showing a picture-in-picture video (browsers own theirs): it would go too.
     func canHideApp(of w: ManagedWindow) -> Bool {
         let sharesApp = activeIDs.contains { $0 != w.windowID && tracker.windows[$0]?.pid == w.pid }
         return !sharesApp && !w.isOwn && w.bundleID != "com.apple.finder"
             && NSRunningApplication(processIdentifier: w.pid)?.activationPolicy == .regular
+            && !Self.showsPictureInPicture(w.pid)
+    }
+
+    private static func showsPictureInPicture(_ pid: pid_t) -> Bool {
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        return list.contains { w in
+            guard w[kCGWindowOwnerPID as String] as? pid_t == pid, let layer = w[kCGWindowLayer as String] as? Int,
+                  let bounds = w[kCGWindowBounds as String] as? NSDictionary, let frame = CGRect(dictionaryRepresentation: bounds) else { return false }
+            return WindowFilter.isPictureInPicture(layer: layer, size: frame.size, alpha: w[kCGWindowAlpha as String] as? Double ?? 1)
+        }
     }
 
     /// Puts away visible windows of the active windows' apps that aren't active themselves.

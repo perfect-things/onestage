@@ -30,7 +30,8 @@ swift test                # unit tests (OneWindowCoreTests, Swift Testing)
   so the gate offers a relaunch.
 - `App/WindowManager`: the orchestrator. The active window is placed in the content area. Every
   other managed window is put away: its app is hidden, or, if it belongs to the active window's
-  app (macOS can't hide a single window), it is minimized; so are windows of menu-bar (accessory) apps, which macOS won't hide. No backdrop, and nothing is stacked
+  app (macOS can't hide a single window), it is minimized; so are windows of menu-bar (accessory) apps, which macOS won't hide, and of apps
+  showing a picture-in-picture video (`WindowFilter.isPictureInPicture`): browsers own that window, so hiding them would hide it. No backdrop, and nothing is stacked
   behind the active window (the user's call). What OneWindow hid or minimized is restored on
   Pause and on Quit. `SidebarPanel` floats above everything.
 - **Switching must feel instant** (the user's hard requirement; measured about 70 ms click to

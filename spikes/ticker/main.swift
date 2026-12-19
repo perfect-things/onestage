@@ -1,5 +1,5 @@
 // Ticker: a test app whose windows redraw constantly (stands in for a playing video).
-// Usage: open -n Ticker.app --args --windows 10 --fps 30 [--floating 1 --x 300 --y 200 --w 900 --h 500 --minw 0]
+// Usage: open -n Ticker.app --args --windows 10 --fps 30 [--pip 1] [--floating 1 --x 300 --y 200 --w 900 --h 500 --minw 0]
 import AppKit
 
 final class TickView: NSView {
@@ -42,6 +42,12 @@ for i in 0..<count {
 }
 Timer.scheduledTimer(withTimeInterval: 1.0 / Double(fps), repeats: true) { _ in
     for v in views { v.n += 1; v.needsDisplay = true }
+}
+if arg("--pip", 0) == 1 {   // a floating window like a browser's picture-in-picture video
+    let p = NSWindow(contentRect: NSRect(x: 1150, y: 750, width: 480, height: 270), styleMask: [.borderless], backing: .buffered, defer: false)
+    let v = TickView(frame: NSRect(x: 0, y: 0, width: 480, height: 270), label: "PiP")
+    p.contentView = v; p.level = .floating; p.orderFront(nil)
+    windows.append(p); views.append(v)
 }
 app.activate()
 app.run()

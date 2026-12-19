@@ -60,4 +60,13 @@ import Testing
     @Test func unknownLayerIsNotHeldAgainstTheWindow() {
         #expect(WindowFilter.accepts(c(layer: nil)))
     }
+
+    @Test func pictureInPictureIsABigVisibleFloatingWindow() {
+        let video = CGSize(width: 617, height: 347)   // Cra's
+        #expect(WindowFilter.isPictureInPicture(layer: 3, size: video, alpha: 1))
+        #expect(!WindowFilter.isPictureInPicture(layer: 0, size: video, alpha: 1))     // a normal window
+        #expect(!WindowFilter.isPictureInPicture(layer: 103, size: video, alpha: 1))   // a tooltip's level
+        #expect(!WindowFilter.isPictureInPicture(layer: 3, size: video, alpha: 0))
+        #expect(!WindowFilter.isPictureInPicture(layer: 3, size: CGSize(width: 95, height: 21), alpha: 1))
+    }
 }
