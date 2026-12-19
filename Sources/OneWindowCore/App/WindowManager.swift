@@ -38,6 +38,7 @@ final class WindowManager {
     var preview: [UInt32: PreviewSlot] = [:]
     let dragOverlay = DragOverlay()
     let slider = WindowSlider()
+    private let dockBadges = DockBadges()
     /// The width a window took when asked for a width (see `takesHalf`).
     var triedWidths: [UInt32: (asked: CGFloat, got: CGFloat)] = [:]
     /// With "Keep maximised" off: a window's own frame from before it joined a pair.
@@ -83,6 +84,10 @@ final class WindowManager {
         thumbnails.onUpdate = { [weak self] id in
             guard let self else { return }
             sidebar.setThumbnail(id, thumbnails.cache[id]?.layerContents)
+        }
+        dockBadges.onChange = { [weak self] in
+            guard let self, running else { return }
+            for w in tracker.windows.values { sidebar.setBadge(w.windowID, badge(of: w)) }
         }
         sidebar.onClick = { [weak self] id in self?.activate(id) }
         sidebar.onDrag = { [weak self] id in self?.beginTileDrag(id) }
@@ -134,6 +139,7 @@ final class WindowManager {
         guard !running else { return }
         running = true
         tracker.start()
+        dockBadges.start { [store] in store.settings.showBadges && store.settings.sidebarPosition != .hidden }
         knownIDs = Set(tracker.windows.keys)
         activeID = tracker.focusedWindowID() ?? tracker.windows.values.first(where: \.isVisible)?.windowID
         // Nothing on screen (every window hidden or minimized, e.g. after a crash of ours):
@@ -161,6 +167,7 @@ final class WindowManager {
         guard running else { return }
         cancelDrag()
         running = false
+        dockBadges.stop()
         sidebar.setFrame(nil, vertical: true)
         for pid in hiddenByUs { NSRunningApplication(processIdentifier: pid)?.unhide() }
         for id in putAwayByUs { tracker.windows[id]?.bringBack() }
@@ -375,8 +382,7 @@ final class WindowManager {
         guard running, drag == nil, id != activeID else { return }
         // During an animated switch the outgoing app is hidden before the target is shown, so
         // macOS briefly focuses something else (often Finder): ignore it until the switch lands.
-        let grace = Duration.milliseconds(700) + .seconds(store.settings.animationSpeed.duration)
-        if let c = clicked, c.id != id, ContinuousClock.now - c.at < grace {
+        if graceLeft(for: id) != nil {
             perfLog.notice("ignored stale focus report right after a click")
             return
         }
@@ -398,6 +404,39 @@ final class WindowManager {
         showPartner(of: id)
         finishSwitch(to: id, outgoing: outgoing, started: t0)
         perfLog.notice("focus switch: \((ContinuousClock.now - t0).ms) ms")
+    }
+
+    private static func justLaunched(_ pid: pid_t) -> Bool {
+        NSRunningApplication(processIdentifier: pid)?.launchDate.map { $0.timeIntervalSinceNow > -3 } ?? false
+    }
+
+    /// How much longer focus reports for `id` count as leftovers of the last click; nil if they don't.
+    private func graceLeft(for id: UInt32) -> Duration? {
+        guard let c = clicked, c.id != id else { return nil }
+        let left = .milliseconds(700) + .seconds(store.settings.animationSpeed.duration) - (ContinuousClock.now - c.at)
+        return left > .zero ? left : nil
+    }
+
+    /// A new window of the frontmost app becomes the active one, also right after a click, when
+    /// focus reports are ignored: it is only reported once, so ignoring it would leave it
+    /// unmanaged on screen.
+    private func newWindowFocused(_ id: UInt32) {
+        guard let left = graceLeft(for: id) else { focused(id); return }
+        // An app that has no part in the switch was opened just now.
+        let pid = tracker.windows[id]?.pid
+        let switching = [clicked?.id, foldedID ?? lastOutgoing].compactMap { $0.flatMap { tracker.windows[$0]?.pid } }
+        if let pid, !switching.contains(pid) {
+            perfLog.notice("new window \(id) during a switch: taking over")
+            clicked = (id, .now)
+            focused(id)
+            return
+        }
+        // One of the two apps being switched: who has the focus is clear once the switch is over.
+        Task {
+            try? await Task.sleep(for: left)
+            guard running, drag == nil, id != activeID, let w = tracker.windows[id], w.isVisible else { return }
+            if tracker.focusedWindowID() == id { focused(id) } else { relayout() }
+        }
     }
 
     /// macOS focused one window of a pair (⌘Tab, Dock): the other one comes along.
@@ -565,9 +604,18 @@ final class WindowManager {
             let fresh = appeared.compactMap { tracker.windows[$0] }.filter { $0.pid == front && $0.isVisible }
             let focusedID = tracker.focusedWindowID()
             if let pick = fresh.first(where: { $0.windowID == focusedID }) ?? fresh.first, pick.windowID != activeID {
-                self.focused(pick.windowID)
+                newWindowFocused(pick.windowID)
                 return
             }
+        }
+        // An app opened around a click may lose the front again to the clicked window, which is
+        // shown half a second later: it was opened last or is still opening, so it wins.
+        if let opened = appeared.compactMap({ tracker.windows[$0] }).first(where: {
+            $0.isVisible && graceLeft(for: $0.windowID) != nil && Self.justLaunched($0.pid)
+        }) {
+            perfLog.notice("new window \(opened.windowID) of a just opened app: taking over")
+            activate(opened.windowID)
+            return
         }
         // The user closed, minimized or hid the active window: follow focus if it landed on a
         // managed window, else bring back the most recently used one (Stage Manager does the same).
@@ -776,14 +824,18 @@ final class WindowManager {
         if s.ordering == .stageManager { stripOrder = ordered.map(\.windowID) }
         let models = ordered.map { w in
             let members = pairs.members(with: w.windowID).compactMap { tracker.windows[$0] }
-            return TileModel(parts: members.map { .init(windowID: $0.windowID, icon: s.showAppIcons ? AppIcons.icon(for: $0.pid) : nil) },
+            return TileModel(parts: members.map { .init(windowID: $0.windowID, icon: s.showAppIcons ? AppIcons.icon(for: $0.pid) : nil, badge: badge(of: $0)) },
                              title: members.count > 1 ? members.map(\.appName).joined(separator: " + ") : w.displayTitle,
                              isActive: false)
         }
         let aspect = layout.content.height > 0 ? layout.content.width / layout.content.height : 1.6
         sidebar.update(models, padding: s.sidebarPadding, gap: s.tileGap, aspect: aspect, covered: layout.covered,
                        springSpeed: springSpeed) { [thumbnails] id in thumbnails.cache[id]?.layerContents }
-        // TODO: notification badges (reuse Wicher's DockBadges) when s.showBadges.
+    }
+
+    /// The Dock badge of the window's app: every window of an app shows it.
+    private func badge(of w: ManagedWindow) -> String? {
+        store.settings.showBadges ? w.bundleID.flatMap { dockBadges.badges[$0] } : nil
     }
 }
 

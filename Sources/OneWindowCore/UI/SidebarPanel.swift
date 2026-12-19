@@ -7,6 +7,8 @@ struct TileModel {
     struct Part {
         let windowID: UInt32
         let icon: NSImage?
+        /// Its app's Dock badge; empty for a dot, nil for none.
+        var badge: String?
     }
     /// The tile's ID: its first window's.
     var windowID: UInt32 { parts[0].windowID }
@@ -129,6 +131,8 @@ final class SidebarPanel {
     }
 
     func setThumbnail(_ id: UInt32, _ contents: Any?) { tile(of: id)?.setThumbnail(id, contents) }
+
+    func setBadge(_ id: UInt32, _ label: String?) { tile(of: id)?.setBadge(id, label) }
 
     private func tile(of id: UInt32) -> TileView? { tileOf[id].flatMap { tiles[$0] } }
 
@@ -254,6 +258,8 @@ private final class TileView: NSView {
         /// The picture's size (pixels), to draw it aspect-fit with its own rounded corners.
         var contentSize: CGSize?
         var placeholder: CGImage?
+        /// In the picture's top right corner; made for the first badge.
+        var badge: BadgeView?
         init(_ id: UInt32) {
             windowID = id
             layer.contentsGravity = .resizeAspect
@@ -288,19 +294,22 @@ private final class TileView: NSView {
     static let labelHeight: CGFloat = 16
     /// The thumbnail's corner radius; flights end on it.
     static let cornerRadius: CGFloat = 10
+    /// Space between a badge and its picture's edges.
+    private static let badgeInset: CGFloat = 5
     /// Space between a pair's two pictures.
     private static let pairGap: CGFloat = 4
 
     func configure(_ m: TileModel) {
         label.stringValue = m.title
         if pictures.map(\.windowID) != m.parts.map(\.windowID) {
-            pictures.forEach { $0.layer.removeFromSuperlayer() }
+            pictures.forEach { $0.layer.removeFromSuperlayer(); $0.badge?.removeFromSuperview() }
             pictures = m.parts.map { Picture($0.windowID) }
             pictures.forEach { layer?.addSublayer($0.layer) }
         }
         for (picture, part) in zip(pictures, m.parts) {
             var rect = CGRect(x: 0, y: 0, width: 64, height: 64)
             picture.placeholder = part.icon?.cgImage(forProposedRect: &rect, context: nil, hints: nil)
+            setBadge(part.windowID, part.badge)
         }
         let images = m.parts.compactMap(\.icon)
         while icons.count > images.count { icons.removeLast().removeFromSuperview() }
@@ -319,8 +328,27 @@ private final class TileView: NSView {
     /// Hides one window's picture, or (nil) all of them.
     func setPictureHidden(_ hidden: Bool, of id: UInt32? = nil) {
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        for p in pictures where id == nil || p.windowID == id { p.layer.opacity = hidden ? 0 : 1 }
+        for p in pictures where id == nil || p.windowID == id {
+            p.layer.opacity = hidden ? 0 : 1
+            p.badge?.alphaValue = hidden ? 0 : 1
+        }
         CATransaction.commit()
+    }
+
+    func setBadge(_ id: UInt32, _ label: String?) {
+        guard let p = pictures.first(where: { $0.windowID == id }), p.badge?.label != label else { return }
+        guard let label else { p.badge?.removeFromSuperview(); p.badge = nil; return }
+        let view = p.badge ?? {
+            let v = BadgeView()
+            v.wantsLayer = true
+            v.layer?.zPosition = 1   // above the pictures
+            v.alphaValue = CGFloat(p.layer.opacity)
+            addSubview(v)
+            p.badge = v
+            return v
+        }()
+        view.label = label
+        layoutPictures()
     }
 
     /// The part of `whole` (the tile's picture area, in any coordinates) that shows window `id`.
@@ -338,6 +366,12 @@ private final class TileView: NSView {
         for p in pictures {
             let area = area(of: p.windowID, in: whole)
             p.layer.frame = p.contentSize.map { LayoutEngine.aspectFit($0, in: area) } ?? area
+            if let badge = p.badge {
+                // Inside the corner: a badge reaching past it would be cut off at the sidebar's edge.
+                let size = badge.size(maxWidth: p.layer.frame.width - 2 * Self.badgeInset)
+                badge.frame = CGRect(x: p.layer.frame.maxX - size.width - Self.badgeInset,
+                                     y: p.layer.frame.maxY - size.height - Self.badgeInset, width: size.width, height: size.height)
+            }
         }
         CATransaction.commit()
     }

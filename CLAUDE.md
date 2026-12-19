@@ -46,6 +46,9 @@ swift test                # unit tests (OneWindowCoreTests, Swift Testing)
     frontmost before hiding the outgoing app.
   - Right after a click, the previous app still posts focus notifications. They are ignored for
     0.7 s, or they would switch back.
+    A *new* window is reported only once, so it is never ignored: `newWindowFocused` takes it over at once if its app has
+    no part in the switch. An app launched in the last 3 s wins even if the clicked window, shown half a second late,
+    has taken the front again (`windowsChanged`).
   - Cached hidden/minimized flags lag behind reality. `bringBack` and `putAway` act
     unconditionally, since both are no-ops when there's nothing to undo.
   - Never scan everything on the switch path. Rescans are per app, debounced 0.25 s, and agent
@@ -135,6 +138,9 @@ swift test                # unit tests (OneWindowCoreTests, Swift Testing)
   - Un-minimizing a same-app partner takes the focus a moment later: `keepFocus` gives it back.
   - To drive it: `spikes` mode `drag` (`--path`, `--option`, `--clicks`, `--slip`, `--cmdtab`, `--shots`) with Ticker windows.
     It clicks whatever is on screen, so check that OneWindow is running first.
+- `Windows/DockBadges`: the Dock's badges by bundle ID, read from the Dock's AX tree (`AXStatusLabel`) every 3 s off the
+  main thread, since the Dock sends no notice. Drawn by `BadgeView` in each picture's top right corner; every window of an
+  app shows its badge. Changes go through `SidebarPanel.setBadge`, not a relayout, which would cut tile slides short.
 - Sidebar geometry: an edge strip (`sidebarSize` × screen), tiles inside `sidebarPadding`, with
   `tileGap` only *between* tiles. The main window's four `mainMargins` are the only space around
   it; the margin on the sidebar's side is the gap to the sidebar.
@@ -145,8 +151,7 @@ swift test                # unit tests (OneWindowCoreTests, Swift Testing)
 Done since the scaffold: minimized and hidden windows and menu-bar apps' Settings windows are listed;
 OneWindow's own Settings is managed too.
 
-Not done yet (TODOs in code): Dock badges (reuse Wicher's
-`DockBadges`), other Spaces, a "turn Stage Manager off for me" button (unverified whether
+Not done yet (TODOs in code): other Spaces, a "turn Stage Manager off for me" button (unverified whether
 writing the pref takes effect), multiple displays.
 
 Reference implementation for window enumeration, Spaces and badges: `~/Projects/wicher`.

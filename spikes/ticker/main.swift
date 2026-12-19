@@ -1,5 +1,5 @@
 // Ticker: a test app whose windows redraw constantly (stands in for a playing video).
-// Usage: open -n Ticker.app --args --windows 10 --fps 30 [--pip 1] [--floating 1 --x 300 --y 200 --w 900 --h 500 --minw 0]
+// Usage: open -n Ticker.app --args --windows 10 --fps 30 [--pip 1] [--badges 3,128,dot,none] [--floating 1 --x 300 --y 200 --w 900 --h 500 --minw 0]
 import AppKit
 
 final class TickView: NSView {
@@ -48,6 +48,13 @@ if arg("--pip", 0) == 1 {   // a floating window like a browser's picture-in-pic
     let v = TickView(frame: NSRect(x: 0, y: 0, width: 480, height: 270), label: "PiP")
     p.contentView = v; p.level = .floating; p.orderFront(nil)
     windows.append(p); views.append(v)
+}
+if let i = args.firstIndex(of: "--badges") {   // Dock badges, one after the other, 8 s each
+    let badges = args[i + 1].split(separator: ",").map(String.init)
+    var n = 0
+    func next() { let b = badges[n % badges.count]; app.dockTile.badgeLabel = b == "none" ? nil : b == "dot" ? " " : b; n += 1 }
+    next()
+    Timer.scheduledTimer(withTimeInterval: 8, repeats: true) { _ in next() }
 }
 app.activate()
 app.run()
