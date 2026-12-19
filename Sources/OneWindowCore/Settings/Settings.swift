@@ -56,6 +56,8 @@ public struct Settings: Codable, Equatable, Sendable {
     /// Space between neighbouring tiles (not around them).
     public var tileGap: Double = 12
     public var ordering: WindowOrdering = .stageManager
+    /// The active window (or pair) keeps its tile, outlined. Off: it has none, as in Stage Manager.
+    public var showActiveInSidebar: Bool = false
     public var showAppIcons: Bool = true
     public var showBadges: Bool = true
     /// A tile's close button quits the app when it closes its last window.
@@ -92,6 +94,7 @@ public struct Settings: Codable, Equatable, Sendable {
         sidebarPadding = (try? c.decode(Insets.self, forKey: .sidebarPadding)) ?? d.sidebarPadding
         tileGap = (try? c.decode(Double.self, forKey: .tileGap)) ?? d.tileGap
         ordering = (try? c.decode(WindowOrdering.self, forKey: .ordering)) ?? d.ordering
+        showActiveInSidebar = (try? c.decode(Bool.self, forKey: .showActiveInSidebar)) ?? d.showActiveInSidebar
         showAppIcons = (try? c.decode(Bool.self, forKey: .showAppIcons)) ?? d.showAppIcons
         showBadges = (try? c.decode(Bool.self, forKey: .showBadges)) ?? d.showBadges
         quitAppWithLastWindow = (try? c.decode(Bool.self, forKey: .quitAppWithLastWindow)) ?? d.quitAppWithLastWindow

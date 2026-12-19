@@ -237,6 +237,9 @@ struct SidebarPane: View {
                     SettingLabel("Window order",
                                  hint: "Stage Manager: the window you leave takes the place of the one you click, so nothing else moves. Manual: drag windows up and down in the sidebar to order them.")
                 }
+                SettingToggle("Show the active window",
+                              hint: "The active window keeps its place in the sidebar, outlined. Off: only the other windows are shown.",
+                              isOn: $store.settings.showActiveInSidebar)
                 SettingToggle("Show app icons", isOn: $store.settings.showAppIcons)
                 SettingToggle("Show notification badges", isOn: $store.settings.showBadges)
                 SettingToggle("Quit app if its last window is closed",

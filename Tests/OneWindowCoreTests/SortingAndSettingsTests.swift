@@ -76,6 +76,14 @@ struct W: SortableWindow {
         #expect(WindowSorting.insert(1, at: 99, in: [1, 2]) == [2, 1])
         #expect(WindowSorting.replace(1, with: 9, in: [1, 2]) == [9, 2])
     }
+
+    @Test func stripWithActiveTiles() {
+        #expect(WindowSorting.swap(1, 3, in: [1, 2, 3]) == [3, 2, 1])
+        #expect(WindowSorting.swap(1, 9, in: [1, 2]) == [9, 2])
+        // The pair 1|2 became 2|1: its tile goes by 2 now, in the same place.
+        #expect(WindowSorting.tiles([5, 1, 6]) { $0 == 1 ? 2 : $0 } == [5, 2, 6])
+        #expect(WindowSorting.tiles([1, 5, 2]) { $0 == 1 ? 2 : $0 } == [2, 5])
+    }
 }
 
 @Suite struct SettingsTests {

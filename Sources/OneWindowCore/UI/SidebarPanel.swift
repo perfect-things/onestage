@@ -394,8 +394,10 @@ private final class TileView: NSView {
             addSubview(v); icons.append(v)
         }
         for (view, image) in zip(icons, images) { view.image = image }
-        layer?.borderWidth = m.isActive ? 3 : 0
-        layer?.borderColor = NSColor.controlAccentColor.cgColor
+        for picture in pictures {
+            picture.layer.borderWidth = m.isActive ? 3 : 0
+            picture.layer.borderColor = NSColor.controlAccentColor.cgColor
+        }
         toolTip = m.title
         needsLayout = true
     }

@@ -63,6 +63,8 @@ final class WindowManager {
         }
     }
     private static let manualOrderKey = "manualOrder.v1"
+    /// Active windows have a tile too: switching then moves no tile in the Stage Manager order.
+    var showsActive: Bool { store.settings.showActiveInSidebar }
     var isManual: Bool { store.settings.ordering == .manual }
     /// Polls for the mouse release while the user drags or resizes the active window.
     private var releaseWatch: Timer?
@@ -260,7 +262,7 @@ final class WindowManager {
                 // Ends exactly as the tile will draw it: same rect, corners, no shadow.
                 flights.append(.init(image: oImage, from: oFrom, to: oTo,
                                      fromRadius: 0, toRadius: SidebarPanel.tileCornerRadius, fromShadow: 0.35, toShadow: 0))
-                landing.append(out)
+                if !showsActive { landing.append(out) }   // else its tile has been there all along
             }
             for a in arriving {
                 guard let w = tracker.windows[a.id], let image = a.image, let from = a.from else { continue }
@@ -368,7 +370,9 @@ final class WindowManager {
         // Hiding the app hands focus to the next one, whose window would then become active:
         // ignore focus reports for a moment (no window is "clicked").
         clicked = (0, t0)
-        if store.settings.ordering == .stageManager { stripOrder = WindowSorting.insert(pairs.tileID(of: id), at: slot, in: stripOrder) }
+        if store.settings.ordering == .stageManager, from != nil || !showsActive {
+            stripOrder = WindowSorting.insert(pairs.tileID(of: id), at: slot, in: stripOrder)
+        }
         if isManual, from != nil { placeInManualOrder(leaving, at: slot) }   // dragged there
         activeID = nil
         foldedID = id
@@ -378,7 +382,7 @@ final class WindowManager {
         for out in leaving {
             guard springSpeed != nil, let w = tracker.windows[out], w.isVisible, let image = picture(out), let start = from ?? w.knownFrame,
                   let to = sidebar.tileFrame(out, fitting: CGSize(width: image.width, height: image.height)) else { continue }
-            sidebar.setTileHidden(out, true)
+            if !showsActive { sidebar.setTileHidden(out, true) }
             flights.append(.init(image: image, from: start, to: to, fromRadius: from == nil ? 0 : SidebarPanel.tileCornerRadius,
                                  toRadius: SidebarPanel.tileCornerRadius, fromShadow: 0.35, toShadow: 0))
         }
@@ -472,7 +476,7 @@ final class WindowManager {
 
     /// The model and the sidebar: `id` (with its pair) becomes active. No window is touched.
     private func beginSwitch(to id: UInt32, springSpeed: Double? = nil) {
-        if store.settings.ordering == .stageManager {
+        if store.settings.ordering == .stageManager, !showsActive {
             stripOrder = WindowSorting.swapIn(activeID.map(pairs.tileID), for: pairs.tileID(of: id), in: stripOrder)
         }
         markActive(id)
@@ -726,7 +730,8 @@ final class WindowManager {
                 let active = activeIDs.contains(id)
                 pairs.remove(id)
                 guard let rest else { continue }
-                if active { stay(rest) } else { stripOrder = WindowSorting.replace(pair.left, with: rest, in: stripOrder) }
+                stripOrder = WindowSorting.replace(pair.left, with: rest, in: stripOrder)
+                if active { stay(rest) }
                 continue
             }
             guard activeIDs.contains(pair.left) else { continue }
@@ -897,17 +902,18 @@ final class WindowManager {
     func relayoutSidebar(springSpeed: Double? = nil) {
         let s = store.settings
         sidebar.setFrame(layout.sidebar, vertical: s.sidebarPosition.isVertical)
-        // Like Stage Manager, the active window has no tile. A pair has one, its left window's.
+        // Like Stage Manager, the active window has no tile, unless the user wants one. A pair has one, its left window's.
         let active = activeIDs
-        let listed = tracker.windows.values.filter { !active.contains($0.windowID) && pairs.tileID(of: $0.windowID) == $0.windowID }
+        let listed = tracker.windows.values.filter { (showsActive || !active.contains($0.windowID)) && pairs.tileID(of: $0.windowID) == $0.windowID }
         if s.ordering == .manual { updateManualOrder() }
+        stripOrder = WindowSorting.tiles(stripOrder) { pairs.tileID(of: $0) }
         let ordered = WindowSorting.sorted(Array(listed), by: s.ordering, stripOrder: s.ordering == .manual ? manualOrder.ids : stripOrder)
         if s.ordering == .stageManager { stripOrder = ordered.map(\.windowID) }
         let models = ordered.map { w in
             let members = pairs.members(with: w.windowID).compactMap { tracker.windows[$0] }
             return TileModel(parts: members.map { .init(windowID: $0.windowID, icon: s.showAppIcons ? AppIcons.icon(for: $0.pid) : nil, badge: badge(of: $0)) },
                              title: members.count > 1 ? members.map(\.appName).joined(separator: " + ") : w.displayTitle,
-                             isActive: false)
+                             isActive: active.contains(w.windowID))
         }
         let aspect = layout.content.height > 0 ? layout.content.width / layout.content.height : 1.6
         sidebar.update(models, padding: s.sidebarPadding, gap: s.tileGap, aspect: aspect, covered: layout.covered,

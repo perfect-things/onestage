@@ -149,6 +149,10 @@ swift test                # unit tests (OneWindowCoreTests, Swift Testing)
   app keeps one place after its last window is gone, since window IDs don't survive a relaunch. A pair's windows are
   neighbours. Dragging a tile inside the sidebar reorders live (`WindowManager.reorder`, only in this order); Esc restores
   `Drag.orderBefore`. A pair's tile can be dragged too: in the main area it opens like a click.
+- "Show the active window" (Sidebar, off by default; `showsActive`): active windows keep their tile, outlined. Then `stripOrder`
+  holds them too and `swapIn` isn't used, so in the Stage Manager order no tile moves on a switch; `WindowSorting.tiles` maps
+  a pair that changed sides to its new tile ID. Flights don't empty a tile that was there all along. The active tile can
+  be dragged only in the Manual order, and only within the sidebar.
 - `Windows/DockBadges`: the Dock's badges by bundle ID, read from the Dock's AX tree (`AXStatusLabel`) every 3 s off the
   main thread, since the Dock sends no notice. Drawn by `BadgeView` in each picture's top right corner; every window of an
   app shows its badge. Changes go through `SidebarPanel.setBadge`, not a relayout, which would cut tile slides short.

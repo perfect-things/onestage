@@ -77,7 +77,8 @@ extension WindowManager {
 
     /// A tile was pressed and moved.
     func beginTileDrag(_ id: UInt32) {
-        guard running, drag == nil, tracker.windows[id] != nil, !activeIDs.contains(id) else { return }
+        // The active window's tile can only be moved within the sidebar.
+        guard running, drag == nil, tracker.windows[id] != nil, isManual || !activeIDs.contains(id) else { return }
         landPendingSwitch()
         let isPair = pairs.pair(of: id) != nil
         let image = isPair ? pairPicture(id) : picture(id)
@@ -166,10 +167,11 @@ extension WindowManager {
     private func previewDrop(_ place: Drag.Place) {
         if let d = drag, !d.leftSidebar, place != .sidebar {
             drag?.leftSidebar = true
+            if activeIDs.contains(d.id) { drag?.refused = true; return }
             // A pair takes over the whole main area, like a window too wide to share it.
             drag?.fits = pairs.pair(of: d.id) == nil && (activeID == nil || takesHalf(d.id))
         }
-        guard let d = drag else { return }
+        guard let d = drag, !activeIDs.contains(d.id) else { return }
         if let id = activeID, pairs.pair(of: id) == nil {
             switch place {
             case .half(let side) where d.fits && !d.refused:
@@ -265,7 +267,8 @@ extension WindowManager {
         // Never left the sidebar and released on its own tile: a click whose pointer slipped.
         case (true, .sidebar) where !d.leftSidebar && d.orderBefore == nil && sidebar.isOnTile(d.id, p): activate(d.id, from: from)
         case (true, _): flyBack(d, from: from)
-        case (false, .sidebar): dropInSidebar(d, from: from, slot: sidebar.slot(at: p))
+        // Counted without the window's own tile, if it has one; a pair's stays, for the other window.
+        case (false, .sidebar): dropInSidebar(d, from: from, slot: sidebar.slot(at: p, excluding: pairs.pair(of: d.id) == nil ? d.id : nil))
         case (false, .half): settle(d)
         }
     }
@@ -294,11 +297,11 @@ extension WindowManager {
             let out = pair.window(at: side)
             leaving = [out]
             pairs.join(d.id, at: side, with: pair.other(than: out))
-            stripOrder = WindowSorting.replace(d.id, with: out, in: stripOrder)
+            stripOrder = WindowSorting.swap(d.id, out, in: stripOrder)
             if isManual { manualOrder.swap(d.id, out) }
         } else {
             pairs.join(d.id, at: side, with: active)
-            stripOrder.removeAll { $0 == d.id }
+            stripOrder.removeAll { $0 == d.id }   // the pair's tile takes the active window's place, if any
             if isManual { manualOrder.move(d.id, after: active) }
         }
         clicked = (d.id, t0)
@@ -334,6 +337,7 @@ extension WindowManager {
         clicked = (other, .now)
         markActive(other)
         soloFrames[other] = nil
+        stripOrder = WindowSorting.replace(d.id, with: other, in: stripOrder)   // the pair's place, if it had one
         if store.settings.ordering == .stageManager { stripOrder = WindowSorting.insert(d.id, at: slot, in: stripOrder) }
         if isManual { placeInManualOrder([d.id], at: slot) }
         relayoutSidebar(springSpeed: springSpeed)

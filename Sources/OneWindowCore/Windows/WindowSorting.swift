@@ -52,6 +52,17 @@ public enum WindowSorting {
         order.filter { $0 != new || new == old }.map { $0 == old ? new : $0 }
     }
 
+    /// `a` and `b` trade places; one that isn't in the strip gives its place up for nothing.
+    public static func swap(_ a: UInt32, _ b: UInt32, in order: [UInt32]) -> [UInt32] {
+        order.map { $0 == a ? b : $0 == b ? a : $0 }
+    }
+
+    /// The strip with every window standing for its tile, once each: a pair may have changed sides.
+    public static func tiles(_ order: [UInt32], tileID: (UInt32) -> UInt32) -> [UInt32] {
+        var seen = Set<UInt32>()
+        return order.map(tileID).filter { seen.insert($0).inserted }
+    }
+
     /// Stage Manager's rule for a switch: the window left (`outgoing`) takes the slot of the one
     /// clicked (`incoming`); if the clicked one had no slot, the left one goes to the top.
     public static func swapIn(_ outgoing: UInt32?, for incoming: UInt32, in order: [UInt32]) -> [UInt32] {
