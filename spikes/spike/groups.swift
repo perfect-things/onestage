@@ -254,13 +254,14 @@ private final class ProbePanel: NSPanel {
         }
     } else if arg("--clicks") != nil {   // a quick click on every point
         for (i, p) in pts.enumerated() {
+            let slipped = CGPoint(x: p.x, y: p.y + Double(argInt("--slip", 0)))
             for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
-                let e = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: p, mouseButton: .left)
+                let e = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: type == .leftMouseUp ? slipped : p, mouseButton: .left)
                 e?.flags = []
                 if type != .mouseMoved { e?.setIntegerValueField(.mouseEventClickState, value: Int64(i + 1)) }
                 e?.post(tap: .cghidEventTap); await ms(30)
                 if type == .leftMouseDown, argInt("--slip", 0) > 0 {   // the pointer slips while pressed
-                    send(.leftMouseDragged, CGPoint(x: p.x, y: p.y + Double(argInt("--slip", 0)))); await ms(30)
+                    send(.leftMouseDragged, slipped); await ms(30)
                 }
             }
             await ms(Double(argInt("--gap", 60)))
@@ -317,5 +318,13 @@ private final class ProbePanel: NSPanel {
         let children: [AXUIElement] = axGet(w, kAXChildrenAttribute) ?? []
         let sheet = children.contains { (axGet($0, kAXRoleAttribute) as String?) == kAXSheetRole }
         log("  +\(Int(now() - t)) ms: role error \(r.rawValue); listed \(list.contains { CFEqual($0, w) }) of \(list.count) (error \(le.rawValue)); sheet \(sheet); app hidden \(app.isHidden)")
+    }
+}
+
+/// The frames an app's windows report through AX: --pid <pid>
+@MainActor func modeFrames() async {
+    for w in axWindows(pid: pid_t(argInt("--pid", 0))).1 {
+        let p = axPoint(w) ?? .zero, s = axSize(w) ?? .zero
+        log("ax \(p.x) \(p.y) \(s.width) \(s.height) \((axGet(w, kAXTitleAttribute) as String?) ?? "")")
     }
 }

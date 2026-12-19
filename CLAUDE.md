@@ -133,6 +133,15 @@ swift test                # unit tests (OneWindowCoreTests, Swift Testing)
     release, not on press; a drag that never left the sidebar and ends on its own tile counts as a click), or an active
     window by its title bar (moved without resizing while the button is down). A timer polls the pointer and
     button; while `drag` is set, rescans, focus reports and frame corrections are ignored.
+  - A tile dropped on another tile groups the two in that tile's place (`dragOverTiles`, `offerGroup`, `dropOnTile`), offered after
+    the pointer rests there for 150 ms. In the Manual order only the middle half of a tile groups; its ends reorder. Both inactive:
+    the group stays in the sidebar and the hidden windows take their halves at once. One active: the other joins it.
+  - A window dragged over the sidebar leaves its pair at once (`Drag.partner` remembers it). In the Manual order it has an empty
+    tile there that follows the pointer.
+  - A hidden Chromium window takes a move but drops a resize sent right after it. `placeHidden` re-checks until the frame holds;
+    never note a `knownFrame` that wasn't read back for a window out of sight. `finishSwitch` also reconciles once shown.
+  - Its tile shows the picture from before it was grouped (`ThumbnailService.willGroup`, `didLeaveGroup`) until it is next shown.
+    No new one can be taken: the window server keeps the dragged place and half width of a hidden window until then.
   - `preview` overrides where active windows go during a drag. Real windows are resized once and slid with AX
     (`WindowSlider`), not replaced by pictures: a visible window can't be held back behind its picture.
   - Minimum widths aren't published. `takesHalf` asks for half the width and reads back what the window took.

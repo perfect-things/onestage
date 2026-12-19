@@ -9,7 +9,7 @@ import AppKit
 ///
 /// The active windows make room at once: they are the real windows, resized once and slid with AX.
 extension WindowManager {
-    enum PreviewSlot { case half(Side), full }
+    enum PreviewSlot { case half(Side) }
 
     struct Drag {
         enum Place: Equatable { case sidebar, half(Side) }
@@ -27,8 +27,18 @@ extension WindowManager {
         var leftSidebar = false
         /// The manual order before the drag, once the tile has been moved in the sidebar.
         var orderBefore: ManualOrder?
+        /// The tile under the pointer, since when, and the half of it the pointer is in. It becomes
+        /// `group` after a moment, so tiles passed on the way don't light up, nor does a click
+        /// that slipped onto the next tile make a group.
+        var over: (id: UInt32, since: ContinuousClock.Instant)?
+        /// Released now, the dragged window forms a group with this one, on this side of it.
+        var group: (id: UInt32, side: Side)?
+        /// The picture's size under the pointer; smaller over a tile to group with, to show it.
+        var scale: CGFloat = 1
         /// The active window is too wide for half: nothing can be dropped beside it.
         var refused = false
+        /// The other window of the pair a dragged real window was in.
+        var partner: UInt32?
         /// A dragged real window that is hidden while its picture is over the sidebar.
         var hidden = false
         var timer: Timer?
@@ -39,6 +49,8 @@ extension WindowManager {
     static let widthSlack: CGFloat = 12
     /// How far past the middle the pointer goes before the sides swap.
     private static let swapSlack: CGFloat = 24
+    /// How long the pointer rests on a tile before it offers to form a group.
+    private static let groupDelay: Duration = .milliseconds(150)
 
     var halfWidth: CGFloat { LayoutEngine.half(of: layout.content, .left, gap: store.settings.groupGap).width }
 
@@ -77,8 +89,7 @@ extension WindowManager {
 
     /// A tile was pressed and moved.
     func beginTileDrag(_ id: UInt32) {
-        // The active window's tile can only be moved within the sidebar.
-        guard running, drag == nil, tracker.windows[id] != nil, isManual || !activeIDs.contains(id) else { return }
+        guard running, drag == nil, tracker.windows[id] != nil else { return }
         landPendingSwitch()
         let isPair = pairs.pair(of: id) != nil
         let image = isPair ? pairPicture(id) : picture(id)
@@ -115,8 +126,8 @@ extension WindowManager {
         let image = picture(id)
         let size = image.map { LayoutEngine.aspectFit(CGSize(width: $0.width, height: $0.height), in: CGRect(origin: .zero, size: sidebar.pictureSize)).size }
             ?? sidebar.pictureSize
-        let side = pairs.pair(of: id)?.side(of: id)
-        start(Drag(id: id, fromTile: false, image: image, size: size, place: .half(side ?? .left)))
+        let pair = pairs.pair(of: id), side = pair?.side(of: id)
+        start(Drag(id: id, fromTile: false, image: image, size: size, place: .half(side ?? .left), partner: pair?.other(than: id)))
         if side != nil { outlineSlot(animated: false) }
     }
 
@@ -136,21 +147,76 @@ extension WindowManager {
         guard let d = drag else { return }
         guard tracker.windows[d.id] != nil else { cancelDrag(); return }
         let p = Self.pointer
-        if d.fromTile || d.hidden { dragOverlay.movePicture(to: pictureFrame(at: p, d.size)) }
+        if d.fromTile || d.hidden {
+            let scale = d.scale + ((d.group == nil ? 1 : 0.5) - d.scale) * 0.2   // eased, 120 steps a second
+            drag?.scale = scale
+            dragOverlay.movePicture(to: pictureFrame(at: p, CGSize(width: d.size.width * scale, height: d.size.height * scale)))
+        }
         let place = place(at: p, before: d.place)
         if place != d.place {
             drag?.place = place
-            if d.fromTile { previewDrop(place) } else { moveOut(place) }
+            offerGroup(nil)
+            if d.fromTile { previewDrop(place) } else { moveOut(place, from: d.place) }
         }
-        if d.fromTile, isManual, place == .sidebar { reorder(at: p) }
+        if d.fromTile, place == .sidebar { dragOverTiles(at: p) }
+        if !d.fromTile, place == .sidebar, isManual {
+            sidebar.scrollNearEnds(p)
+            reorder(at: p, over: sidebar.tile(at: p, excluding: d.id).map { ($0.id, $0.along) })
+        }
         if NSEvent.pressedMouseButtons & 1 == 0 { drop(at: p) }
     }
 
-    /// Manual order: the dragged tile's empty place follows the pointer, and the others make room.
-    private func reorder(at p: CGPoint) {
+    /// A tile over the sidebar: on another tile it offers to form a group. In the manual order only the
+    /// tile's middle half does, and its ends move the dragged tile before or after it.
+    private func dragOverTiles(at p: CGPoint) {
         guard let d = drag else { return }
         sidebar.scrollNearEnds(p)
-        let slot = sidebar.slot(at: p, excluding: d.id)
+        let tile = sidebar.tile(at: p, excluding: d.id)
+        if let tile, !isManual || (0.25..<0.75).contains(tile.along), mayGroup(d.id, tile.id) {
+            if d.over?.id != tile.id {
+                drag?.over = (tile.id, .now)
+                offerGroup(nil)
+            } else if let since = d.over?.since, ContinuousClock.now - since > Self.groupDelay {
+                // The widths are tried only now: that resizes the windows.
+                let fits = takesHalf(d.id) && takesHalf(tile.id)
+                offerGroup(fits ? (tile.id, tile.side) : nil)
+            }
+            return
+        }
+        drag?.over = nil
+        offerGroup(nil)
+        if isManual { reorder(at: p, over: tile.map { ($0.id, $0.along) }) }
+    }
+
+    /// Two single windows, neither known to be too wide for half the main area.
+    private func mayGroup(_ a: UInt32, _ b: UInt32) -> Bool {
+        [a, b].allSatisfy { id in
+            pairs.pair(of: id) == nil && triedWidths[id].map { abs($0.asked - halfWidth) >= 1 || $0.got <= halfWidth + Self.widthSlack } ?? true
+        }
+    }
+
+    /// Outlines the half of the other tile the dragged window would take. If one of the two is the
+    /// active window, it makes room in the main area as well.
+    private func offerGroup(_ group: (id: UInt32, side: Side)?) {
+        guard let d = drag, d.group?.id != group?.id || d.group?.side != group?.side else { return }
+        drag?.group = group
+        if let group, let picture = sidebar.tileFrame(group.id, wholeTile: true) {
+            dragOverlay.outline(LayoutEngine.half(of: picture, group.side, gap: SidebarPanel.pairGap), animated: true)
+        } else {
+            dragOverlay.outline(nil, animated: false)
+        }
+        guard let active = activeID, pairs.pair(of: active) == nil else { return }
+        let slot: PreviewSlot? = group.flatMap { $0.id == active ? .half($0.side.opposite) : d.id == active ? .half($0.side) : nil }
+        guard slot != nil || preview[active] != nil else { return }
+        preview[active] = slot
+        arrange(active)
+    }
+
+    /// Manual order: the dragged tile's empty place follows the pointer, and the others make room.
+    private func reorder(at p: CGPoint, over tile: (id: UInt32, along: CGFloat)?) {
+        guard let d = drag else { return }
+        let others = sidebar.orderedIDs.filter { $0 != d.id }
+        let slot = tile.flatMap { t in others.firstIndex(of: t.id).map { t.along < 0.5 ? $0 : $0 + 1 } } ?? sidebar.slot(at: p, excluding: d.id)
         guard let now = sidebar.orderedIDs.firstIndex(of: d.id), now != slot else { return }
         if d.orderBefore == nil { drag?.orderBefore = manualOrder }
         placeInManualOrder(pairs.members(with: d.id), at: slot)
@@ -185,12 +251,20 @@ extension WindowManager {
 
     /// Window drag: the pair's other window swaps sides with it, or fills the main area while the
     /// dragged one is over the sidebar.
-    private func moveOut(_ place: Drag.Place) {
+    private func moveOut(_ place: Drag.Place, from before: Drag.Place) {
         guard let d = drag, let w = tracker.windows[d.id] else { return }
-        let other = pairs.pair(of: d.id)?.other(than: d.id)
+        let other = d.partner.flatMap { tracker.windows[$0] == nil ? nil : $0 }
         switch place {
         case .sidebar:
-            if let other { preview[other] = .full; arrange(other) }
+            if let other {
+                pairs.remove(d.id)
+                activeID = other
+                arrange(other)
+            }
+            if isManual {   // its tile's empty place shows where it would go
+                relayoutSidebar(springSpeed: springSpeed)
+                sidebar.setTileHidden(d.id, true)
+            }
             // Its app is hidden and the picture takes over: the drag goes on, and macOS keeps
             // moving the hidden window along. A window that can't be hidden this way slides
             // under the sidebar until the release.
@@ -207,9 +281,14 @@ extension WindowManager {
                 dragOverlay.hidePicture()
             }
             if let other {
-                preview[other] = nil
                 pairs.join(d.id, at: side, with: other)
+                activeID = d.id
+                if isManual, before == .sidebar { manualOrder.move(d.id, after: other) }
                 arrange(other)
+            }
+            if isManual, before == .sidebar {
+                sidebar.revealAllTiles()
+                relayoutSidebar(springSpeed: springSpeed)
             }
         }
         outlineSlot(animated: true)
@@ -260,15 +339,16 @@ extension WindowManager {
 
     private func drop(at p: CGPoint) {
         guard let d = finishDrag() else { return }
-        let from = pictureFrame(at: p, d.size)
+        let from = pictureFrame(at: p, CGSize(width: d.size.width * d.scale, height: d.size.height * d.scale))
         perfLog.notice("dropped \(d.id) at \(String(describing: d.place), privacy: .public)")
         switch (d.fromTile, d.place) {
         case (true, .half(let side)) where !d.refused: dropTile(d, side, from: from)
+        case (true, .sidebar) where d.group != nil: dropOnTile(d, d.group!.id, d.group!.side, from: from)
         // Never left the sidebar and released on its own tile: a click whose pointer slipped.
         case (true, .sidebar) where !d.leftSidebar && d.orderBefore == nil && sidebar.isOnTile(d.id, p): activate(d.id, from: from)
         case (true, _): flyBack(d, from: from)
-        // Counted without the window's own tile, if it has one; a pair's stays, for the other window.
-        case (false, .sidebar): dropInSidebar(d, from: from, slot: sidebar.slot(at: p, excluding: pairs.pair(of: d.id) == nil ? d.id : nil))
+        // Counted without the window's own tile, if it has one; its former pair's stays, for the other window.
+        case (false, .sidebar): dropInSidebar(d, from: from, slot: sidebar.slot(at: p, excluding: isManual || d.partner == nil ? d.id : nil))
         case (false, .half): settle(d)
         }
     }
@@ -280,7 +360,9 @@ extension WindowManager {
             manualOrder = before
             relayoutSidebar(springSpeed: springSpeed)
         }
-        if d.fromTile { flyBack(d, from: p) } else { settle(d) }
+        if d.fromTile { flyBack(d, from: p); return }
+        if d.place == .sidebar, let other = d.partner, tracker.windows[d.id] != nil { pairs.join(d.id, at: .left, with: other) }
+        settle(d)
     }
 
     private func dropTile(_ d: Drag, _ side: Side, from: CGRect) {
@@ -292,6 +374,7 @@ extension WindowManager {
         if !store.settings.keepMainWindowMaximised {
             for id in [d.id, active] where pairs.pair(of: id) == nil { soloFrames[id] = soloFrames[id] ?? tracker.windows[id]?.knownFrame }
         }
+        for id in [d.id, active] where pairs.pair(of: id) == nil { thumbnails.willGroup(id) }
         if let pair = pairs.pair(of: active) {
             // It swaps places with the window under the pointer.
             let out = pair.window(at: side)
@@ -299,6 +382,11 @@ extension WindowManager {
             pairs.join(d.id, at: side, with: pair.other(than: out))
             stripOrder = WindowSorting.swap(d.id, out, in: stripOrder)
             if isManual { manualOrder.swap(d.id, out) }
+            Task {   // once it is out of sight, it gets its full size back
+                try? await Task.sleep(for: .milliseconds(700))
+                await placeHidden(out)
+                if !activeIDs.contains(out) { await thumbnails.refresh(out) }
+            }
         } else {
             pairs.join(d.id, at: side, with: active)
             stripOrder.removeAll { $0 == d.id }   // the pair's tile takes the active window's place, if any
@@ -309,6 +397,44 @@ extension WindowManager {
         sidebar.revealAllTiles()
         relayoutSidebar(springSpeed: springSpeed)
         transition(to: d.id, arriving: [Arrival(id: d.id, image: image, from: from)], leaving: leaving, started: t0)
+    }
+
+    /// A tile dropped on another one: the two form a group, in that tile's place. It stays in the
+    /// sidebar, unless one of them is the active window: then the other joins it in the main area.
+    private func dropOnTile(_ d: Drag, _ other: UInt32, _ side: Side, from: CGRect) {
+        if activeID == other { dropTile(d, side, from: from); return }
+        if activeID == d.id {
+            if isManual { manualOrder.move(d.id, after: other) }
+            stripOrder = WindowSorting.swap(d.id, other, in: stripOrder)
+            let image = picture(other)
+            let start = sidebar.tileFrame(other, fitting: image.map { CGSize(width: $0.width, height: $0.height) }) ?? from
+            dropTile(Drag(id: other, fromTile: true, image: image, size: start.size, place: .sidebar), side.opposite, from: start)
+            return
+        }
+        if !store.settings.keepMainWindowMaximised {
+            for id in [d.id, other] { soloFrames[id] = soloFrames[id] ?? tracker.windows[id]?.knownFrame }
+        }
+        for id in [d.id, other] { thumbnails.willGroup(id) }
+        pairs.join(d.id, at: side, with: other)
+        stripOrder.removeAll { $0 == d.id }
+        if isManual { manualOrder.move(d.id, after: other) }
+        sidebar.revealAllTiles()
+        relayoutSidebar(springSpeed: springSpeed)
+        if springSpeed != nil, let image = d.image,
+           let to = sidebar.tileFrame(d.id, fitting: CGSize(width: image.width, height: image.height)) {
+            let speed = store.settings.animationSpeed.speed
+            sidebar.setTileHidden(d.id, true)
+            animator.play([.init(image: image, from: from, to: to, fromRadius: SidebarPanel.tileCornerRadius,
+                                 toRadius: SidebarPanel.tileCornerRadius, fromShadow: 0.35, toShadow: 0)], speed: speed) {}
+            clearFlights(after: SwitchAnimator.handover(speed: speed).done, revealing: [d.id])
+        }
+        // They are out of sight: take their halves now, so the tile shows them as they will open.
+        for id in [d.id, other] {
+            Task {
+                await placeHidden(id)
+                if !activeIDs.contains(id) { await thumbnails.refresh(id) }
+            }
+        }
     }
 
     /// The tile's picture returns to its tile; the active window has the main area again.
@@ -329,17 +455,19 @@ extension WindowManager {
     /// keeps the main area; a window that was alone is folded.
     private func dropInSidebar(_ d: Drag, from: CGRect, slot: Int) {
         let start = d.hidden ? from : tracker.windows[d.id]?.liveFrame ?? from
-        guard let other = pairs.remove(d.id), tracker.windows[other] != nil else {
+        guard let other = d.partner, tracker.windows[other] != nil else {
             fold(from: start, slot: slot)
             straighten(d)
             return
         }
         clicked = (other, .now)
         markActive(other)
+        thumbnails.didLeaveGroup(d.id)
         soloFrames[other] = nil
         stripOrder = WindowSorting.replace(d.id, with: other, in: stripOrder)   // the pair's place, if it had one
         if store.settings.ordering == .stageManager { stripOrder = WindowSorting.insert(d.id, at: slot, in: stripOrder) }
-        if isManual { placeInManualOrder([d.id], at: slot) }
+        if isManual, d.orderBefore == nil { placeInManualOrder([d.id], at: slot) }
+        sidebar.revealAllTiles()
         relayoutSidebar(springSpeed: springSpeed)
         if springSpeed != nil, let image = d.image,
            let to = sidebar.tileFrame(d.id, fitting: CGSize(width: image.width, height: image.height)) {
@@ -366,11 +494,23 @@ extension WindowManager {
             guard running, drag?.id != d.id, !activeIDs.contains(d.id), let w = tracker.windows[d.id] else { return }
             let target = targetFrame(for: w)
             w.setOrigin(CGPoint(x: target.minX + 1, y: target.minY + 1))
-            w.setFrame(target)
-            tracker.setKnownFrame(d.id, target)
-            try? await Task.sleep(for: .milliseconds(200))   // let it redraw
+            await placeHidden(d.id)
             await thumbnails.refresh(d.id)
         }
+    }
+
+    /// Sends a window that is out of sight to where it will be shown next, until it is there: a hidden
+    /// Chromium window takes a move but drops a resize that comes right after it.
+    private func placeHidden(_ id: UInt32) async {
+        for _ in 0..<6 {
+            try? await Task.sleep(for: .milliseconds(150))   // also lets it redraw
+            guard running, drag?.id != id, !activeIDs.contains(id), let w = tracker.windows[id], let live = w.liveFrame else { return }
+            tracker.setKnownFrame(id, live)
+            let target = targetFrame(for: w)
+            if live.integral == target.integral { return }
+            w.setFrame(target)
+        }
+        perfLog.notice("\(id) doesn't take its frame while out of sight")
     }
 
     /// A window dropped in the main area goes where it belongs.

@@ -559,6 +559,7 @@ Task {
         case "minwidth": await modeMinWidth()
         case "enhanced": await modeEnhanced()
         case "close": await modeClose()
+        case "frames": await modeFrames()
         case "list": try await modeList()
         case "thumbs": try await modeThumbs()
         case "hidetest": try await modeHideTest()

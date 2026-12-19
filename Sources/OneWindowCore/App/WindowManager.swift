@@ -43,6 +43,7 @@ final class WindowManager {
     let dragOverlay = DragOverlay()
     let slider = WindowSlider()
     private let dockBadges = DockBadges()
+    private var pictureRefresh: [UInt32: DispatchWorkItem] = [:]
     /// The width a window took when asked for a width (see `takesHalf`).
     var triedWidths: [UInt32: (asked: CGFloat, got: CGFloat)] = [:]
     /// With "Keep maximised" off: a window's own frame from before it joined a pair.
@@ -490,6 +491,7 @@ final class WindowManager {
         shownAt = Date()
         for member in activeIDs.filter({ $0 != id }) + [id] {   // the focused one last: most recent
             tracker.markShown(member)
+            thumbnails.willShow(member, grouped: pairs.pair(of: member) != nil)
             if let pid = tracker.windows[member]?.pid { hiddenByUs.remove(pid) }
             putAwayByUs.remove(member)
             tracker.noteActivated(member)
@@ -507,6 +509,9 @@ final class WindowManager {
                 if Self.isOnScreen(id) { perfLog.notice("on screen after \((ContinuousClock.now - started).ms) ms"); break }
                 try? await Task.sleep(for: .milliseconds(5))
             }
+            // Placing it relied on the cached frame: check where it really is.
+            guard activeIDs.contains(id) else { return }
+            for member in activeIDs where !slider.isMoving(member) && pendingChecks[member] == nil { reconcile(member, check: 0) }
         }
         let outgoing = outgoing.filter { !activeIDs.contains($0) }
         // Also with nothing to put away but the app's own other windows (the main area was empty).
@@ -806,6 +811,7 @@ final class WindowManager {
     /// (`checkDelays`) and redone until the frame holds. Notifications during that run (our own
     /// echoes, the app's late resizes) are left to the checks.
     private func geometryChanged(_ id: UInt32) {
+        if running, activeIDs.contains(id) { refreshPictureSoon(id) }
         guard running, drag == nil, !slider.isMoving(id), activeIDs.contains(id) else { return }
         if NSEvent.pressedMouseButtons & 1 != 0 {
             // The user is dragging: drop any running checks and act once the mouse is released,
@@ -873,7 +879,6 @@ final class WindowManager {
         if let slot {
             let area = switch slot {
             case .half(let side): LayoutEngine.half(of: layout.content, side, gap: s.groupGap)
-            case .full: layout.content
             }
             return LayoutEngine.windowFrame(content: area, windowSize: w.knownFrame?.size ?? area.size, resizable: w.isResizable)
         }
@@ -899,12 +904,27 @@ final class WindowManager {
         }
     }
 
+    /// A new picture once an active window has kept its size and place for a moment.
+    private func refreshPictureSoon(_ id: UInt32) {
+        pictureRefresh[id]?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            pictureRefresh[id] = nil
+            guard running, activeIDs.contains(id) else { return }
+            if drag != nil { refreshPictureSoon(id) } else { Task { await thumbnails.refresh(id) } }
+        }
+        pictureRefresh[id] = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
+    }
+
     func relayoutSidebar(springSpeed: Double? = nil) {
         let s = store.settings
         sidebar.setFrame(layout.sidebar, vertical: s.sidebarPosition.isVertical)
         // Like Stage Manager, the active window has no tile, unless the user wants one. A pair has one, its left window's.
         let active = activeIDs
-        let listed = tracker.windows.values.filter { (showsActive || !active.contains($0.windowID)) && pairs.tileID(of: $0.windowID) == $0.windowID }
+        // A window being dragged out of the main area has its (empty) tile already.
+        let draggedOut = drag.flatMap { !$0.fromTile && $0.place == .sidebar ? $0.id : nil }
+        let listed = tracker.windows.values.filter { (showsActive || !active.contains($0.windowID) || $0.windowID == draggedOut) && pairs.tileID(of: $0.windowID) == $0.windowID }
         if s.ordering == .manual { updateManualOrder() }
         stripOrder = WindowSorting.tiles(stripOrder) { pairs.tileID(of: $0) }
         let ordered = WindowSorting.sorted(Array(listed), by: s.ordering, stripOrder: s.ordering == .manual ? manualOrder.ids : stripOrder)
@@ -913,7 +933,7 @@ final class WindowManager {
             let members = pairs.members(with: w.windowID).compactMap { tracker.windows[$0] }
             return TileModel(parts: members.map { .init(windowID: $0.windowID, icon: s.showAppIcons ? AppIcons.icon(for: $0.pid) : nil, badge: badge(of: $0)) },
                              title: members.count > 1 ? members.map(\.appName).joined(separator: " + ") : w.displayTitle,
-                             isActive: active.contains(w.windowID))
+                             isActive: active.contains(w.windowID) && w.windowID != draggedOut)
         }
         let aspect = layout.content.height > 0 ? layout.content.width / layout.content.height : 1.6
         sidebar.update(models, padding: s.sidebarPadding, gap: s.tileGap, aspect: aspect, covered: layout.covered,

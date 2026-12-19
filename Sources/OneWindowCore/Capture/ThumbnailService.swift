@@ -38,6 +38,10 @@ final class ThumbnailService {
     private var large: [UInt32: CGImage] = [:]
     private var capturedAt: [UInt32: Date] = [:]
     private var inFlight = Set<UInt32>()
+    /// Pictures of grouped windows from before they were grouped, at their full size.
+    private var ungrouped: [UInt32: (thumb: ThumbnailContent, large: CGImage?)] = [:]
+    /// Windows showing such a picture again: not captured until they have been shown.
+    private var waiting = Set<UInt32>()
     private var shareable: SCShareableContent?
 
     func largePicture(_ id: UInt32) -> CGImage? { large[id] }
@@ -46,7 +50,7 @@ final class ThumbnailService {
 
     /// Captures `windowID` unless its picture is younger than `maxAge`.
     func refresh(_ windowID: UInt32, ifOlderThan maxAge: TimeInterval = 0) async {
-        guard age(windowID) > maxAge, !inFlight.contains(windowID) else { return }
+        guard age(windowID) > maxAge, !waiting.contains(windowID), !inFlight.contains(windowID) else { return }
         if cache[windowID] != nil, Self.isCutOff(windowID) { return }
         inFlight.insert(windowID)
         defer { inFlight.remove(windowID) }
@@ -76,7 +80,29 @@ final class ThumbnailService {
     /// Kept for callers that just want a fresh still.
     func snapshot(_ windowID: UInt32) async { await refresh(windowID) }
 
+    /// Call before a window is grouped.
+    func willGroup(_ id: UInt32) {
+        if let thumb = cache[id], !waiting.contains(id) { ungrouped[id] = (thumb, large[id]) }
+    }
+
+    /// A window dragged out of its group gets its picture from before. A new one can't be taken while it
+    /// is hidden: the window server goes on with the half width, and browsers don't lay out the page.
+    func didLeaveGroup(_ id: UInt32) {
+        guard let old = ungrouped.removeValue(forKey: id) else { return }
+        cache[id] = old.thumb
+        large[id] = old.large
+        waiting.insert(id)
+        onUpdate?(id)
+    }
+
+    /// The window is shown: it can be captured again.
+    func willShow(_ id: UInt32, grouped: Bool) {
+        waiting.remove(id)
+        if !grouped { ungrouped[id] = nil }
+    }
+
     func forget(_ windowID: UInt32) {
+        ungrouped[windowID] = nil; waiting.remove(windowID)
         cache[windowID] = nil; large[windowID] = nil; capturedAt[windowID] = nil
     }
 

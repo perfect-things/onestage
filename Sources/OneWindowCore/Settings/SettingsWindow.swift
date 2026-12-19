@@ -266,7 +266,7 @@ struct MainWindowPane: View {
                 LabeledContent {
                     NumberField(value: points($store.settings.groupGap))
                 } label: {
-                    SettingLabel("Gap between grouped windows", hint: "Drag a window from the sidebar onto the main window to show them side by side.")
+                    SettingLabel("Gap between grouped windows", hint: "To show two windows side by side, drag one from the sidebar onto the main window, or onto another one in the sidebar.")
                 }
             }
         }

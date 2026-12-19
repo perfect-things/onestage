@@ -183,6 +183,15 @@ final class SidebarPanel {
 
     var windowNumber: Int { panel.windowNumber }
 
+    /// The tile at `point` (AX coordinates) other than `dragged`, how far along the strip the point is
+    /// in it (0…1), and which half it is in.
+    func tile(at point: CGPoint, excluding dragged: UInt32) -> (id: UInt32, along: CGFloat, side: Side)? {
+        let p = documentPoint(point)
+        guard let id = order.first(where: { $0 != dragged && destinations[$0]?.contains(p) == true }), let frame = destinations[id] else { return nil }
+        let along = vertical ? (p.y - frame.minY) / frame.height : (p.x - frame.minX) / frame.width
+        return (id, along, p.x < frame.midX ? .left : .right)
+    }
+
     /// Whether `point` (AX coordinates) is on the tile of window `id`.
     func isOnTile(_ id: UInt32, _ point: CGPoint) -> Bool {
         guard let tileID = tileOf[id], let frame = destinations[tileID] else { return false }

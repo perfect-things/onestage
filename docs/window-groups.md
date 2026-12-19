@@ -24,6 +24,12 @@ Grouping uses a **plain drag** on a tile (decided 2026-12-19, after a first vers
    The dragged window's slot leaves the sidebar.
 5. Drop anywhere else, or press Esc: the picture flies back and the active window grows back.
 
+### Making a group in the sidebar
+- Drag a tile onto another one and rest there a moment: the picture shrinks and the half it would take is outlined. Drop: the group
+  takes that tile's place. It stays in the sidebar, unless one of the two is the active window; then the other joins it.
+- In the "Manual" order this is the middle half of a tile. Its top and bottom ends move the dragged tile before or after it.
+- Not offered if either window is too wide for half the main area, or on a tile that is already a group.
+
 ### Using a group
 - Click its tile: both windows come back, focus on the one used last. Click another tile: both go to the sidebar, into the clicked slot.
 - ⌘Tab, Dock or an app raising itself: focusing any member brings the whole group.
@@ -33,6 +39,7 @@ Grouping uses a **plain drag** on a tile (decided 2026-12-19, after a first vers
 ### Breaking it up (main area → sidebar)
 - Drag a member by its title bar inside the main area: the sides swap at the middle, as above. On release it settles into its half.
 - Pointer over the sidebar: the other window expands at once, and the dragged one shrinks to a picture under the pointer. Release: it becomes a tile. Back into the main area: the split returns.
+  In the "Manual" order the other tiles make room, so it can be dropped in any place.
 
 ## Missing from the request, with proposed answers
 
