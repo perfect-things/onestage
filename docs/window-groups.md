@@ -36,6 +36,10 @@ Grouping uses a **plain drag** on a tile (decided 2026-12-19, after a first vers
 - Clicking between the two members only moves the focus. Nothing switches.
 - Folding (a click on the desktop) folds and restores the whole group.
 
+### Splitting it with one click
+- Pointer on a group's tile: a split button appears between the two pictures. It makes two tiles in the group's place, left before
+  right. If the group is active, the focused window fills the main area and the other goes to the sidebar.
+
 ### Breaking it up (main area → sidebar)
 - Drag a member by its title bar inside the main area: the sides swap at the middle, as above. On release it settles into its half.
 - Pointer over the sidebar: the other window expands at once, and the dragged one shrinks to a picture under the pointer. Release: it becomes a tile. Back into the main area: the split returns.

@@ -108,7 +108,12 @@ final class WindowManager {
             for w in tracker.windows.values { sidebar.setBadge(w.windowID, badge(of: w)) }
         }
         sidebar.onClick = { [weak self] id in self?.activate(id) }
-        sidebar.onClose = { [weak self] id in self?.close(id) }
+        sidebar.onButton = { [weak self] action in
+            switch action {
+            case .close(let id): self?.close(id)
+            case .split(let id): self?.split(id)
+            }
+        }
         sidebar.onDrag = { [weak self] id in self?.beginTileDrag(id) }
         sidebar.onEmptyClick = { [weak self] in self?.fold() }
         // A click on the desktop (wallpaper or icons) folds the active window, like Stage Manager.

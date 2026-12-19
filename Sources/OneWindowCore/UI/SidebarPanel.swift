@@ -23,9 +23,9 @@ struct TileModel {
 final class SidebarPanel {
     var onClick: ((UInt32) -> Void)?
     var onHover: ((UInt32) -> Void)?
-    /// Called when a window's close button is clicked.
-    var onClose: ((UInt32) -> Void)? {
-        didSet { (panel as? SidebarNSPanel)?.onClose = onClose }
+    /// Called when a tile's close or split button is clicked.
+    var onButton: ((TileAction) -> Void)? {
+        didSet { (panel as? SidebarNSPanel)?.onButton = onButton }
     }
     /// Called when a tile is dragged.
     var onDrag: ((UInt32) -> Void)? {
@@ -80,8 +80,8 @@ final class SidebarPanel {
             guard let id = self.order.first(where: { self.destinations[$0]?.contains(p) == true }) else { return nil }
             return self.tiles[id]
         }
-        (panel as? SidebarNSPanel)?.closeButtonAt = { [weak self] point in
-            self?.hit(point).flatMap { $0.tile.closeButton(at: $0.point) }
+        (panel as? SidebarNSPanel)?.buttonAt = { [weak self] point in
+            self?.hit(point).flatMap { $0.tile.button(at: $0.point) }
         }
         pointerWatcher.onMove = { [weak self] in self?.updateHover() }
         // Scrolling moves other tiles under a resting pointer.
@@ -104,7 +104,7 @@ final class SidebarPanel {
         return (tile, NSPoint(x: p.x - frame.minX, y: frame.maxY - p.y))   // the document is flipped, tiles aren't
     }
 
-    /// Shows the close button of the window under the pointer, and only that one.
+    /// Shows the buttons of the tile under the pointer, and only those.
     private func updateHover() {
         guard NSEvent.pressedMouseButtons & 1 == 0 else { return }   // a click or drag is under way
         let point = panel.mouseLocationOutsideOfEventStream
@@ -264,15 +264,15 @@ private final class SidebarNSPanel: NSPanel {
     /// The tile under a point in window coordinates.
     var tileAt: ((NSPoint) -> TileView?)?
     var onEmptyPress: (() -> Void)?
-    /// The window whose close button is at a point in window coordinates.
-    var closeButtonAt: ((NSPoint) -> UInt32?)?
-    var onClose: ((UInt32) -> Void)?
-    /// The window whose close button is pressed: the release on it closes the window.
-    private var closing: UInt32?
-    private var lastClose: TimeInterval = 0
-    /// The tiles move after a close, so the second click of a double-click would hit something else:
+    /// What the button at a point in window coordinates does.
+    var buttonAt: ((NSPoint) -> TileAction?)?
+    var onButton: ((TileAction) -> Void)?
+    /// The pressed button: the release on it does it.
+    private var pressed: TileAction?
+    private var lastButton: TimeInterval = 0
+    /// The tiles move after a close or split, so the second click of a double-click would hit something else:
     /// another close button, or empty space, which folds the active window. It is ignored.
-    private static let closePause: TimeInterval = 0.5
+    private static let buttonPause: TimeInterval = 0.5
     /// Called once when a pressed tile moves further than `dragSlack`.
     var onTileDrag: ((UInt32) -> Void)?
     /// The pressed tile: the release switches to it, unless the press became a drag.
@@ -287,10 +287,10 @@ private final class SidebarNSPanel: NSPanel {
         // reports its old frame, so the click would go to the tile that used to be there.
         if event.type == .leftMouseDown {
             held = nil
-            closing = nil
-            if event.clickCount > 1, event.timestamp - lastClose < Self.closePause { return }
-            closing = closeButtonAt?(event.locationInWindow)
-            if closing != nil { return }
+            pressed = nil
+            if event.clickCount > 1, event.timestamp - lastButton < Self.buttonPause { return }
+            pressed = buttonAt?(event.locationInWindow)
+            if pressed != nil { return }
             guard let tile = tileAt?(event.locationInWindow) else {
                 onEmptyPress?()   // like a click on the desktop
                 return
@@ -298,9 +298,9 @@ private final class SidebarNSPanel: NSPanel {
             held = (tile, event.locationInWindow, event.timestamp)
             return
         }
-        if let id = closing, event.type == .leftMouseUp {
-            closing = nil
-            if closeButtonAt?(event.locationInWindow) == id { lastClose = event.timestamp; onClose?(id) }
+        if let action = pressed, event.type == .leftMouseUp {
+            pressed = nil
+            if buttonAt?(event.locationInWindow) == action { lastButton = event.timestamp; onButton?(action) }
             return
         }
         if let held {
@@ -343,7 +343,7 @@ private final class TileView: NSView {
         /// In the picture's top right corner; made for the first badge.
         var badge: BadgeView?
         /// In the top left corner while the pointer is on the picture.
-        var close: CloseButton?
+        var close: TileButton?
         init(_ id: UInt32) {
             windowID = id
             layer.contentsGravity = .resizeAspect
@@ -356,6 +356,8 @@ private final class TileView: NSView {
     var onClick: ((UInt32) -> Void)?
     var onHover: ((UInt32) -> Void)?
     private var pictures: [Picture] = []
+    /// Between a pair's two pictures while the pointer is on the tile.
+    private var split: TileButton?
     private var icons: [NSImageView] = []
     private let label = NSTextField(labelWithString: "")
 
@@ -438,13 +440,24 @@ private final class TileView: NSView {
         layoutPictures()
     }
 
-    /// Shows the close button of the window at `point` (nil: of none), highlighted when on it.
+    /// Shows the close button of the window at `point` (nil: of none), and a pair's split button;
+    /// the one at `point` is highlighted.
     func hover(at point: NSPoint?) {
+        if point != nil, isPair, !pictures.contains(where: { $0.layer.opacity == 0 }) {
+            if split == nil {
+                let v = TileButton(.split)
+                v.layer?.zPosition = 2
+                addSubview(v)
+                split = v
+                layoutPictures()
+            }
+        } else { split?.removeFromSuperview(); split = nil }
+        split?.isHighlighted = point.map { split?.frame.contains($0) ?? false } ?? false
         for p in pictures {
             let on = point.map { !isPair || area(of: p.windowID, in: bounds).contains($0) } ?? false
             guard on else { p.close?.removeFromSuperview(); p.close = nil; continue }
             let button = p.close ?? {
-                let v = CloseButton()
+                let v = TileButton(.close)
                 v.layer?.zPosition = 2   // above the pictures and badges
                 v.alphaValue = CGFloat(p.layer.opacity)
                 addSubview(v)
@@ -456,9 +469,10 @@ private final class TileView: NSView {
         }
     }
 
-    /// The window whose close button is at `point`.
-    func closeButton(at point: NSPoint) -> UInt32? {
-        pictures.first { $0.close?.frame.contains(point) == true && $0.layer.opacity > 0 }?.windowID
+    /// What the button at `point` does.
+    func button(at point: NSPoint) -> TileAction? {
+        if split?.frame.contains(point) == true { return .split(windowID) }
+        return pictures.first { $0.close?.frame.contains(point) == true && $0.layer.opacity > 0 }.map { .close($0.windowID) }
     }
 
     /// The part of `whole` (the tile's picture area, in any coordinates) that shows window `id`.
@@ -473,11 +487,13 @@ private final class TileView: NSView {
     private func layoutPictures() {
         let whole = CGRect(x: 0, y: Self.labelHeight + 2, width: bounds.width, height: max(0, bounds.height - Self.labelHeight - 2))
         CATransaction.begin(); CATransaction.setDisableActions(true)
+        split?.frame = CGRect(x: (whole.midX - TileButton.side / 2).rounded(), y: (whole.midY - TileButton.side / 2).rounded(),
+                              width: TileButton.side, height: TileButton.side)
         for p in pictures {
             let area = area(of: p.windowID, in: whole)
             p.layer.frame = p.contentSize.map { LayoutEngine.aspectFit($0, in: area) } ?? area
-            p.close?.frame = CGRect(x: p.layer.frame.minX + Self.badgeInset, y: p.layer.frame.maxY - CloseButton.side - Self.badgeInset,
-                                    width: CloseButton.side, height: CloseButton.side)
+            p.close?.frame = CGRect(x: p.layer.frame.minX + Self.badgeInset, y: p.layer.frame.maxY - TileButton.side - Self.badgeInset,
+                                    width: TileButton.side, height: TileButton.side)
             if let badge = p.badge {
                 // Inside the corner: a badge reaching past it would be cut off at the sidebar's edge.
                 let size = badge.size(maxWidth: p.layer.frame.width - 2 * Self.badgeInset)

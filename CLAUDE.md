@@ -165,7 +165,8 @@ swift test                # unit tests (OneWindowCoreTests, Swift Testing)
 - `Windows/DockBadges`: the Dock's badges by bundle ID, read from the Dock's AX tree (`AXStatusLabel`) every 3 s off the
   main thread, since the Dock sends no notice. Drawn by `BadgeView` in each picture's top right corner; every window of an
   app shows its badge. Changes go through `SidebarPanel.setBadge`, not a relayout, which would cut tile slides short.
-- Close buttons: shown on the picture under the pointer (`SidebarPanel.updateHover`, recomputed when tiles move or scroll).
+- Tile buttons (`TileButton`, `TileAction`): a group's tile has a split button between its pictures (`WindowManager.split`; an
+  active group keeps the focused window in the main area). Close buttons: shown on the picture under the pointer (`SidebarPanel.updateHover`, recomputed when tiles move or scroll).
   `AX.close` presses the window's own close button, which works while hidden or minimized. A closed window's AX element turns
   invalid within ~25 ms; one still open (a sheet, or after 1.5 s) is asking something and is made active. The panel routes
   these clicks too, and ignores the second click of a double-click, since the tiles have moved by then.

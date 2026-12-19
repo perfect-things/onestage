@@ -382,6 +382,7 @@ extension WindowManager {
             pairs.join(d.id, at: side, with: pair.other(than: out))
             stripOrder = WindowSorting.swap(d.id, out, in: stripOrder)
             if isManual { manualOrder.swap(d.id, out) }
+            thumbnails.didLeaveGroup(out)
             Task {   // once it is out of sight, it gets its full size back
                 try? await Task.sleep(for: .milliseconds(700))
                 await placeHidden(out)
@@ -435,6 +436,35 @@ extension WindowManager {
                 if !activeIDs.contains(id) { await thumbnails.refresh(id) }
             }
         }
+    }
+
+    /// The split button on a pair's tile: two tiles again, left before right, in its place. If the pair is
+    /// active, the focused window keeps the main area and the other one goes to the sidebar.
+    func split(_ id: UInt32) {
+        guard running, drag == nil, let pair = pairs.pair(of: id) else { return }
+        landPendingSwitch()
+        perfLog.notice("split \(pair.left) and \(pair.right)")
+        if isManual { manualOrder.move(pair.right, after: pair.left) }
+        if let active = activeID, pair.contains(active) {
+            let out = pair.other(than: active), image = picture(out)
+            let from = tracker.windows[out]?.knownFrame ?? layout.content
+            let place = sidebar.orderedIDs.firstIndex(of: pair.left) ?? 0
+            pairs.remove(out)
+            var d = Drag(id: out, fromTile: false, image: image, size: sidebar.pictureSize, place: .sidebar, partner: active)
+            d.orderBefore = manualOrder   // it has its place already
+            dropInSidebar(d, from: from, slot: out == pair.left ? place : place + 1)
+            return
+        }
+        pairs.remove(id)
+        if let i = stripOrder.firstIndex(of: pair.left) { stripOrder = WindowSorting.insert(pair.right, at: i + 1, in: stripOrder) }
+        for member in pair.members {
+            thumbnails.didLeaveGroup(member)
+            Task {
+                await placeHidden(member)
+                if !activeIDs.contains(member) { await thumbnails.refresh(member) }
+            }
+        }
+        relayoutSidebar(springSpeed: springSpeed)
     }
 
     /// The tile's picture returns to its tile; the active window has the main area again.
