@@ -1,5 +1,5 @@
 // Ticker: a test app whose windows redraw constantly (stands in for a playing video).
-// Usage: open -n Ticker.app --args --windows 10 --fps 30 [--pip 1] [--badges 3,128,dot,none] [--floating 1 --x 300 --y 200 --w 900 --h 500 --minw 0]
+// Usage: open -n Ticker.app --args --windows 10 --fps 30 [--pip 1] [--badges 3,128,dot,none] [--close hide|ask] [--floating 1 --x 300 --y 200 --w 900 --h 500 --minw 0]
 import AppKit
 
 final class TickView: NSView {
@@ -21,6 +21,19 @@ final class TickView: NSView {
 }
 
 let args = CommandLine.arguments
+/// What the close button does: nil closes, "hide" orders the window out (as Messages or Slack do), "ask" shows a sheet.
+let onClose = args.firstIndex(of: "--close").map { args[$0 + 1] }
+final class Closer: NSObject, NSWindowDelegate {
+    func windowShouldClose(_ w: NSWindow) -> Bool {
+        if onClose == "hide" { w.orderOut(nil) }
+        if onClose == "ask" {
+            let a = NSAlert(); a.messageText = "Save changes?"; a.addButton(withTitle: "Save"); a.addButton(withTitle: "Cancel")
+            a.beginSheetModal(for: w) { _ in }
+        }
+        return onClose == nil
+    }
+}
+let closer = Closer()
 func arg(_ k: String, _ d: Int) -> Int { args.firstIndex(of: k).flatMap { Int(args[$0 + 1]) } ?? d }
 let count = arg("--windows", 1), fps = arg("--fps", 30)
 
@@ -32,6 +45,8 @@ for i in 0..<count {
     let w = NSWindow(contentRect: NSRect(x: arg("--x", 80) + i * 30, y: arg("--y", 80) + i * 30, width: arg("--w", 640), height: arg("--h", 400)),
                      styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
     w.title = "Ticker \(i + 1)"
+    w.isReleasedWhenClosed = false
+    w.delegate = closer
     let v = TickView(frame: w.contentLayoutRect, label: "Ticker \(i + 1)")
     v.autoresizingMask = [.width, .height]
     w.contentView = v

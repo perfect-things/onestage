@@ -141,6 +141,13 @@ swift test                # unit tests (OneWindowCoreTests, Swift Testing)
 - `Windows/DockBadges`: the Dock's badges by bundle ID, read from the Dock's AX tree (`AXStatusLabel`) every 3 s off the
   main thread, since the Dock sends no notice. Drawn by `BadgeView` in each picture's top right corner; every window of an
   app shows its badge. Changes go through `SidebarPanel.setBadge`, not a relayout, which would cut tile slides short.
+- Close buttons: shown on the picture under the pointer (`SidebarPanel.updateHover`, recomputed when tiles move or scroll).
+  `AX.close` presses the window's own close button, which works while hidden or minimized. A closed window's AX element turns
+  invalid within ~25 ms; one still open (a sheet, or after 1.5 s) is asking something and is made active. The panel routes
+  these clicks too, and ignores the second click of a double-click, since the tiles have moved by then.
+  "Quit app if its last window is closed" (Sidebar, off by default) then quits the app. `WindowTracker.hasWindows` decides: AX
+  sees only the current Space, so windows on others come from the window server (`SpacesPrivate`, as in Wicher); a closed
+  window its app keeps alive is on no Space. In doubt the app keeps running.
 - Sidebar geometry: an edge strip (`sidebarSize` × screen), tiles inside `sidebarPadding`, with
   `tileGap` only *between* tiles. The main window's four `mainMargins` are the only space around
   it; the margin on the sidebar's side is the gap to the sidebar.

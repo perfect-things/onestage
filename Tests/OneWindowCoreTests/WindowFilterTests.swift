@@ -69,4 +69,18 @@ import Testing
         #expect(!WindowFilter.isPictureInPicture(layer: 3, size: video, alpha: 0))
         #expect(!WindowFilter.isPictureInPicture(layer: 3, size: CGSize(width: 95, height: 21), alpha: 1))
     }
+
+    @Test func windowsOpenOnOtherSpaces() {
+        let size = CGSize(width: 900, height: 700)
+        func elsewhere(_ spaces: Set<UInt64>?, current: Set<UInt64>? = [3], layer: Int = 0, size: CGSize = size) -> Bool {
+            WindowFilter.isOpenElsewhere(layer: layer, size: size, spaces: spaces, current: current)
+        }
+        #expect(elsewhere([5]))
+        #expect(!elsewhere([3]))          // the Space showing: AX lists those
+        #expect(!elsewhere([]))           // closed, kept by its app
+        #expect(elsewhere(nil))           // unknown: assume it is open
+        #expect(elsewhere([3], current: nil))
+        #expect(!elsewhere([5], layer: 3))
+        #expect(!elsewhere([5], size: CGSize(width: 500, height: 30)))
+    }
 }

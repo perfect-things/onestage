@@ -61,6 +61,30 @@ enum AX {
         }
     }
 
+    enum CloseResult: Sendable { case closed, stillOpen, noCloseButton }
+
+    /// Presses the window's close button, which works on hidden and minimized windows too, and
+    /// waits until the window is gone: its element is invalid then. A window that shows a sheet, or
+    /// is still open after 1.5 s (browsers' own dialogs), is asking something, e.g. whether to save.
+    ///
+    /// Off the main thread: an app that asks answers only after showing its question (0.3–0.7 s).
+    @MainActor static func close(_ window: AXUIElement, pid: pid_t) async -> CloseResult {
+        nonisolated(unsafe) let window = window   // AXUIElement may be used from any thread
+        return await Task.detached {
+            guard let button: AXUIElement = value(window, kAXCloseButtonAttribute) else { return .noCloseButton }
+            AXUIElementPerformAction(button, kAXPressAction as CFString)
+            for _ in 0..<60 {
+                var role: CFTypeRef?
+                if AXUIElementCopyAttributeValue(window, kAXRoleAttribute as CFString, &role) == .invalidUIElement { return .closed }
+                let children: [AXUIElement] = value(window, kAXChildrenAttribute) ?? []
+                if children.contains(where: { (value($0, kAXRoleAttribute) as String?) == kAXSheetRole }) { return .stillOpen }
+                if kill(pid, 0) != 0 { return .closed }   // closing its last window quit the app
+                try? await Task.sleep(for: .milliseconds(25))
+            }
+            return .stillOpen
+        }.value
+    }
+
     /// Runs `resize` with the app's `AXEnhancedUserInterface` off, and turns it back on.
     ///
     /// While it is on (Chromium and Electron apps have it on once something has used their

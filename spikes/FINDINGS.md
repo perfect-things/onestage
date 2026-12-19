@@ -178,5 +178,8 @@ Two Ticker processes at floating level, so the running OneWindow ignored them. S
 | Minimum width found by asking for 600 pt and reading back (window minimum 800; `minwidth` mode) | read back 800 while visible (23 ms), app hidden (10 ms) and minimized (4 ms); the original width was restored each time. AX has no minimum-size attribute |
 | `AXEnhancedUserInterface` (`enhanced` mode) | on in Cra, Claude and VS Code, off in Finder and Things. While on, AX resizes are animated and undo a move made meanwhile: Cra shrank to the left half instead of the right. Off during the resize, it lands right at once |
 | Cra: move, then a resize to the size it already has | ends 2 pt short of the move; a move alone is exact |
+| Close button pressed through AX (`close` mode): visible, app hidden, minimized | works in all three; the AX element is invalid (-25202) at the first check, 24–31 ms later |
+| The same when the app shows a "save changes?" sheet | the press returns after 0.3–0.7 s, the element stays valid with a sheet among its children, and a hidden app unhides itself |
+| The same when the app orders the window out instead of closing it | gone like a closed one, except while minimized: then nothing happens and it stays listed |
 
 Not tested: real apps' minimum widths, macOS edge tiling (off on this Mac), a minimized window's real ⌘Tab.

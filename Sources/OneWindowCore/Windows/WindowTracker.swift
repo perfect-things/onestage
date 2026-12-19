@@ -121,6 +121,17 @@ extension ManagedWindow {
         }
     }
 
+    /// Closes the window as its close button does.
+    @MainActor func close() async -> AX.CloseResult {
+        switch handle {
+        case .ax(let el): return await AX.close(el, pid: pid)
+        case .own(let n):
+            OwnWindows.putAway.remove(n)
+            ownWindow?.close()
+            return .closed
+        }
+    }
+
     /// Makes the window its app's focused one again, when the app is already active.
     @MainActor func refocus() {
         switch handle {
@@ -198,6 +209,8 @@ final class WindowTracker {
 
     private var observers: [pid_t: AXObserver] = [:]
     private var activationClock: UInt64 = 0
+    /// Windows we closed. The window server may keep them (apps reuse windows), see `scan`.
+    private var closed = Set<UInt32>()
     private var pendingPIDs = Set<pid_t>()
     private var pendingFull = false
     private var refreshScheduled = false
@@ -269,6 +282,23 @@ final class WindowTracker {
         windows[id]?.isMinimized = false
         for k in windows.keys where windows[k]?.pid == pid && !(windows[k]?.isOwn ?? false) { windows[k]?.isAppHidden = false }
         windows[id]?.isAppHidden = false
+    }
+
+    /// Whether the app has any window left, of any kind, on any Space. True when in doubt.
+    func hasWindows(_ pid: pid_t) -> Bool {
+        let (error, elements) = AX.windows(of: pid)
+        guard error == .success || error == .noValue else { return true }
+        if elements.contains(where: { AX.size($0).map(WindowFilter.isPlausible) ?? false }) { return true }
+        let current = SpacesPrivate.current()
+        return Self.windowFacts().contains { id, fact in
+            fact.pid == pid && WindowFilter.isPlausible(fact.size)
+                && WindowFilter.isOpenElsewhere(layer: fact.layer, size: fact.size, spaces: SpacesPrivate.spaces(of: id), current: current)
+        }
+    }
+
+    func markClosed(_ id: UInt32) {
+        closed.insert(id)
+        windows[id] = nil
     }
 
     func markAppHidden(_ pid: pid_t) {
@@ -389,11 +419,12 @@ final class WindowTracker {
             w.isAppHidden = hidden
             if let frame { w.knownFrame = frame }
             result[wid] = w
+            closed.remove(wid)
         }
         // A hidden app may answer AX with no windows. Keep what we knew while the window server
         // still has those windows (same idea as Wicher's CGWindowList fallback).
         if result.isEmpty && hidden {
-            for (wid, var w) in windows where w.pid == pid && facts[wid] != nil {
+            for (wid, var w) in windows where w.pid == pid && facts[wid] != nil && !closed.contains(wid) {
                 w.isAppHidden = true
                 result[wid] = w
             }

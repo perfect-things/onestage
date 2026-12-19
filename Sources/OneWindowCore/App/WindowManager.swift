@@ -90,6 +90,7 @@ final class WindowManager {
             for w in tracker.windows.values { sidebar.setBadge(w.windowID, badge(of: w)) }
         }
         sidebar.onClick = { [weak self] id in self?.activate(id) }
+        sidebar.onClose = { [weak self] id in self?.close(id) }
         sidebar.onDrag = { [weak self] id in self?.beginTileDrag(id) }
         sidebar.onEmptyClick = { [weak self] in self?.fold() }
         // A click on the desktop (wallpaper or icons) folds the active window, like Stage Manager.
@@ -582,6 +583,37 @@ final class WindowManager {
             putAway(w)
             if thumbnails.cache[w.windowID] == nil { Task { await thumbnails.refresh(w.windowID) } }
         }
+    }
+
+    /// The close button on a tile. The window stays where it is, hidden or minimized, unless it has
+    /// something to ask (unsaved changes): then it becomes the active one.
+    private func close(_ id: UInt32) {
+        guard running, drag == nil, let w = tracker.windows[id] else { return }
+        Task {
+            let result = await w.close()
+            perfLog.notice("close \(id) (\(w.appName, privacy: .public)): \(String(describing: result), privacy: .public)")
+            guard running else { return }
+            switch result {
+            case .noCloseButton: NSSound.beep()
+            case .stillOpen: if tracker.windows[id] != nil { activate(id) }
+            case .closed:
+                let wasActive = activeIDs.contains(id)   // switched to in the meantime
+                tracker.markClosed(id)
+                if store.settings.quitAppWithLastWindow { quitIfWindowless(w) }
+                if wasActive || drag != nil { windowsChanged(); return }
+                knownIDs.remove(id)
+                dissolveBrokenPairs()
+                relayoutSidebar(springSpeed: springSpeed)   // the other tiles slide together
+            }
+        }
+    }
+
+    /// A normal quit: the app may still ask something, or refuse.
+    private func quitIfWindowless(_ w: ManagedWindow) {
+        guard !w.isOwn, w.bundleID != "com.apple.finder", let app = NSRunningApplication(processIdentifier: w.pid),
+              app.activationPolicy == .regular, !Self.showsPictureInPicture(w.pid), !tracker.hasWindows(w.pid) else { return }
+        perfLog.notice("quitting \(w.appName, privacy: .public): its last window was closed")
+        app.terminate()
     }
 
     /// Pointer on a tile: refresh that window's picture once (it works for hidden and minimized

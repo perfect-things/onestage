@@ -238,6 +238,9 @@ struct SidebarPane: View {
                 }
                 SettingToggle("Show app icons", isOn: $store.settings.showAppIcons)
                 SettingToggle("Show notification badges", isOn: $store.settings.showBadges)
+                SettingToggle("Quit app if its last window is closed",
+                              hint: "When you use the close button in the sidebar. Finder, menu-bar apps and apps showing a picture-in-picture video stay open.",
+                              isOn: $store.settings.quitAppWithLastWindow)
             }
         }
     }
@@ -258,7 +261,7 @@ struct MainWindowPane: View {
                 LabeledContent {
                     NumberField(value: points($store.settings.groupGap))
                 } label: {
-                    SettingLabel("Gap between grouped windows", hint: "Hold ⌥ and drag a window from the sidebar onto the main window to show them side by side.")
+                    SettingLabel("Gap between grouped windows", hint: "Drag a window from the sidebar onto the main window to show them side by side.")
                 }
             }
         }

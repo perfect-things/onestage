@@ -213,7 +213,7 @@ private final class ProbePanel: NSPanel {
     axSetBool(w, kAXMinimizedAttribute, true); await ms(1200); await probe("minimized"); axSetBool(w, kAXMinimizedAttribute, false); await ms(600)
 }
 
-/// Drives a running OneWindow: --path "x,y;x,y;…" [--option 1] [--slip 0] [--shots /dir]: presses at the first point, drags through
+/// Drives a running OneWindow: --path "x,y;x,y;…" [--option 1] [--slip 0] [--hover 1] [--shots /dir]: presses at the first point, drags through
 /// the others (with ⌥ held at the press if asked), releases. One point is a click. Saves the display after every leg and at the end.
 @MainActor func modeDrag() async throws {
     let pts = (arg("--path") ?? "").split(separator: ";").map { p -> CGPoint in
@@ -234,6 +234,11 @@ private final class ProbePanel: NSPanel {
         let e = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: p, mouseButton: .left)
         e?.flags = option ? .maskAlternate : []   // else a ⌥ posted earlier can stick
         e?.post(tap: .cghidEventTap)
+    }
+    if arg("--hover") != nil {   // only rest the pointer on every point
+        for (i, p) in pts.enumerated() { send(.mouseMoved, p); await ms(350); await shot("hover\(i)") }
+        send(.mouseMoved, home)
+        return
     }
     if arg("--cmdtab") != nil {   // a real ⌘Tab instead of the mouse
         for (key, down) in [(55, true), (48, true), (48, false), (55, false)] {
@@ -284,5 +289,27 @@ private final class ProbePanel: NSPanel {
         var v: CFTypeRef?
         let e = AXUIElementCopyAttributeValue(AXUIElementCreateApplication(app.processIdentifier), "AXEnhancedUserInterface" as CFString, &v)
         log("\(app.localizedName ?? "?"): \(e == .success ? "\(v as? Bool ?? false)" : "error \(e.rawValue)")")
+    }
+}
+
+/// Does pressing the close button through AX work in state --state visible|hidden|minimized, and what tells that the
+/// window is gone? One Ticker: open -n Ticker.app --args --floating 1 [--close hide|ask]
+@MainActor func modeClose() async {
+    guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: tickerBundle).first,
+          let w = axWindows(pid: app.processIdentifier).1.first else { log("no Ticker"); return }
+    let state = arg("--state") ?? "visible"
+    if state == "hidden" { app.hide(); _ = await until(3000) { app.isHidden }; await ms(300) }
+    if state == "minimized" { axSetBool(w, kAXMinimizedAttribute, true); await ms(1200) }
+    guard let button: AXUIElement = axGet(w, kAXCloseButtonAttribute) else { log("\(state): no close button"); return }
+    let t = now(), e = AXUIElementPerformAction(button, kAXPressAction as CFString)
+    log("\(state): press error \(e.rawValue) after \(String(format: "%.1f", now() - t)) ms")
+    for wait in [20.0, 80, 200, 700] {
+        await ms(wait)
+        var role: CFTypeRef?
+        let r = AXUIElementCopyAttributeValue(w, kAXRoleAttribute as CFString, &role)
+        let (le, list) = axWindows(pid: app.processIdentifier)
+        let children: [AXUIElement] = axGet(w, kAXChildrenAttribute) ?? []
+        let sheet = children.contains { (axGet($0, kAXRoleAttribute) as String?) == kAXSheetRole }
+        log("  +\(Int(now() - t)) ms: role error \(r.rawValue); listed \(list.contains { CFEqual($0, w) }) of \(list.count) (error \(le.rawValue)); sheet \(sheet); app hidden \(app.isHidden)")
     }
 }

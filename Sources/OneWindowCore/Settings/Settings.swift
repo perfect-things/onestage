@@ -56,6 +56,8 @@ public struct Settings: Codable, Equatable, Sendable {
     public var ordering: WindowOrdering = .stageManager
     public var showAppIcons: Bool = true
     public var showBadges: Bool = true
+    /// A tile's close button quits the app when it closes its last window.
+    public var quitAppWithLastWindow: Bool = false
 
     // Main window
     /// Space around the active window. The margin on the sidebar's side is also the gap to it.
@@ -87,6 +89,7 @@ public struct Settings: Codable, Equatable, Sendable {
         ordering = (try? c.decode(WindowOrdering.self, forKey: .ordering)) ?? d.ordering
         showAppIcons = (try? c.decode(Bool.self, forKey: .showAppIcons)) ?? d.showAppIcons
         showBadges = (try? c.decode(Bool.self, forKey: .showBadges)) ?? d.showBadges
+        quitAppWithLastWindow = (try? c.decode(Bool.self, forKey: .quitAppWithLastWindow)) ?? d.quitAppWithLastWindow
         mainMargins = (try? c.decode(Insets.self, forKey: .mainMargins)) ?? d.mainMargins
         keepMainWindowMaximised = (try? c.decode(Bool.self, forKey: .keepMainWindowMaximised)) ?? d.keepMainWindowMaximised
         groupGap = (try? c.decode(Double.self, forKey: .groupGap)) ?? d.groupGap

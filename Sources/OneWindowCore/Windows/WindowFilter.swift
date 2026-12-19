@@ -48,11 +48,23 @@ public enum WindowFilter {
             && size.width >= minPictureInPictureSize.width && size.height >= minPictureInPictureSize.height
     }
 
+    /// Whether a window the window server knows is open on a Space that isn't showing, where AX can't
+    /// see it. `spaces` is empty for a closed window its app keeps; nil (unknown) counts as open.
+    public static func isOpenElsewhere(layer: Int, size: CGSize, spaces: Set<UInt64>?, current: Set<UInt64>?) -> Bool {
+        guard layer == 0, isPlausible(size) else { return false }
+        guard let spaces, let current else { return true }
+        return !spaces.isEmpty && spaces.isDisjoint(with: current)
+    }
+
+    public static func isPlausible(_ size: CGSize) -> Bool {
+        size.width >= minPlausibleSize.width && size.height >= minPlausibleSize.height
+    }
+
     public static func accepts(_ c: Candidate) -> Bool {
         if let layer = c.layer, layer != 0 { return false }
         if c.appHidden || (c.minimized && c.subrole == "AXDialog") {
             guard let s = c.size else { return false }
-            return s.width >= minPlausibleSize.width && s.height >= minPlausibleSize.height
+            return isPlausible(s)
         }
         if let subrole = c.subrole, subrole != standardSubrole { return false }
         if c.appIsRegular { return true }
