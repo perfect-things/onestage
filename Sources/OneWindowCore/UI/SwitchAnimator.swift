@@ -26,7 +26,8 @@ final class SwitchAnimator {
 
     private let panel: NSPanel
     private let root = CALayer()
-    private var generation = 0
+    /// Changes with every `play`, so a delayed `clear()` can tell whether its pictures are still the ones shown.
+    private(set) var generation = 0
 
     init() {
         panel = OverlayPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)

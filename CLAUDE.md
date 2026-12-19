@@ -116,6 +116,21 @@ swift test                # unit tests (OneWindowCoreTests, Swift Testing)
   This is the "Keep maximised" setting (Main Window, on by default). Off, it works like
   eugene-tea/stage-manager: the window keeps its own frame (`knownFrame` follows the user's moves)
   and is only moved or shrunk into the main area when OneWindow places it (`LayoutEngine.fit`).
+- Window groups (`docs/window-groups.md`): two windows side by side, one sidebar tile. `WindowPairs` is the
+  pure model; a pair's tile goes by its left window's ID, so `stripOrder` stays a list of window IDs.
+  `activeID` is the focused window, `activeIDs` everything in the main area: use the latter to decide what to put away.
+  - Drags (`WindowManager+Drag`): a tile with ⌥ held (a plain press must keep switching at once), or an active
+    window by its title bar (moved without resizing while the button is down). A timer polls the pointer and
+    button; while `drag` is set, rescans, focus reports and frame corrections are ignored.
+  - `preview` overrides where active windows go during a drag. Real windows are resized once and slid with AX
+    (`WindowSlider`), not replaced by pictures: a visible window can't be held back behind its picture.
+  - Minimum widths aren't published. `takesHalf` asks for half the width and reads back what the window took.
+    A dragged window that is too wide replaces the active ones; beside an active one that is too wide nothing can be dropped.
+  - A window dragged over the sidebar has its app hidden and a picture takes over; macOS keeps moving the
+    hidden window along with the drag. Same-app, Finder and menu-bar windows slide under the sidebar instead.
+  - Un-minimizing a same-app partner takes the focus a moment later: `keepFocus` gives it back.
+  - To drive it: `spikes` mode `drag` (`--path`, `--option`, `--clicks`, `--cmdtab`, `--shots`) with Ticker windows.
+    It clicks whatever is on screen, so check that OneWindow is running first.
 - Sidebar geometry: an edge strip (`sidebarSize` × screen), tiles inside `sidebarPadding`, with
   `tileGap` only *between* tiles. The main window's four `mainMargins` are the only space around
   it; the margin on the sidebar's side is the gap to the sidebar.

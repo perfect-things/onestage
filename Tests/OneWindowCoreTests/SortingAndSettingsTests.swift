@@ -43,6 +43,41 @@ struct W: SortableWindow {
     }
 }
 
+@Suite struct WindowPairsTests {
+    @Test func joiningPutsTheWindowOnTheChosenSide() {
+        var p = WindowPairs()
+        p.join(2, at: .right, with: 1)
+        #expect(p.members(with: 1) == [1, 2] && p.members(with: 2) == [1, 2])
+        #expect(p.tileID(of: 2) == 1)
+        p.join(2, at: .left, with: 1)                  // swap sides
+        #expect(p.all == [WindowPair(left: 2, right: 1)])
+        #expect(p.members(with: 9) == [9] && p.tileID(of: 9) == 9)
+    }
+
+    @Test func aWindowIsInOnePairOnly() {
+        var p = WindowPairs()
+        p.join(1, at: .left, with: 2)
+        p.join(3, at: .left, with: 4)
+        p.join(3, at: .left, with: 2)                  // 3 replaces 1; 4 is on its own
+        #expect(p.all == [WindowPair(left: 3, right: 2)])
+        p.join(3, at: .left, with: 3)
+        #expect(p.all.count == 1)
+    }
+
+    @Test func removingLeavesTheOther() {
+        var p = WindowPairs()
+        p.join(1, at: .left, with: 2)
+        #expect(p.remove(1) == 2)
+        #expect(p.all.isEmpty && p.remove(1) == nil)
+    }
+
+    @Test func stripSlots() {
+        #expect(WindowSorting.insert(9, at: 1, in: [1, 2]) == [1, 9, 2])
+        #expect(WindowSorting.insert(1, at: 99, in: [1, 2]) == [2, 1])
+        #expect(WindowSorting.replace(1, with: 9, in: [1, 2]) == [9, 2])
+    }
+}
+
 @Suite struct SettingsTests {
     @Test func roundTrip() throws {
         var s = Settings()

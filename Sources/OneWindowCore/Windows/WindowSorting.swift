@@ -40,6 +40,18 @@ public enum WindowSorting {
         [id] + order.filter { $0 != id }
     }
 
+    /// `id` put into the strip at `index` (dragged there).
+    public static func insert(_ id: UInt32, at index: Int, in order: [UInt32]) -> [UInt32] {
+        var order = order.filter { $0 != id }
+        order.insert(id, at: min(max(index, 0), order.count))
+        return order
+    }
+
+    /// `new` takes the slot of `old`.
+    public static func replace(_ old: UInt32, with new: UInt32, in order: [UInt32]) -> [UInt32] {
+        order.filter { $0 != new || new == old }.map { $0 == old ? new : $0 }
+    }
+
     /// Stage Manager's rule for a switch: the window left (`outgoing`) takes the slot of the one
     /// clicked (`incoming`); if the clicked one had no slot, the left one goes to the top.
     public static func swapIn(_ outgoing: UInt32?, for incoming: UInt32, in order: [UInt32]) -> [UInt32] {

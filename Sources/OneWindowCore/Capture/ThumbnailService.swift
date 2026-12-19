@@ -31,7 +31,7 @@ final class ThumbnailService {
     /// Longest side of a large picture (for the animation), in pixels.
     var largeDimension = 2000
     /// How many large pictures are kept (about 4 bytes × 2000 × 1400 each).
-    var largeLimit = 6
+    var largeLimit = 8
     /// A picture younger than this is reused instead of captured again before a switch.
     static let fresh: TimeInterval = 2
 
@@ -47,15 +47,30 @@ final class ThumbnailService {
     /// Captures `windowID` unless its picture is younger than `maxAge`.
     func refresh(_ windowID: UInt32, ifOlderThan maxAge: TimeInterval = 0) async {
         guard age(windowID) > maxAge, !inFlight.contains(windowID) else { return }
+        if cache[windowID] != nil, Self.isCutOff(windowID) { return }
         inFlight.insert(windowID)
         defer { inFlight.remove(windowID) }
         let (big, thumb) = await Self.captureWindowServer(windowID, large: largeDimension, thumb: maxDimension)
+        if cache[windowID] != nil, Self.isCutOff(windowID) { return }   // dragged meanwhile
         if let big, let thumb {
             guard FrameCheck.isUsable(thumb) else { return }   // black: keep what we had
             store(windowID, big: big, thumb: thumb)
             return
         }
         await snapshotSCK(windowID)
+    }
+
+    /// Whether the window reaches past the displays, which cuts its picture off there. So it is for a
+    /// window dragged into the sidebar, until it is shown again: the old picture is better.
+    private static func isCutOff(_ id: UInt32) -> Bool {
+        // Not CGWindowListCopyWindowInfo(.optionIncludingWindow): it finds nothing for hidden windows.
+        var ids: [UnsafeRawPointer?] = [UnsafeRawPointer(bitPattern: UInt(id))]
+        guard let array = CFArrayCreate(nil, &ids, 1, nil),
+              let info = (CGWindowListCreateDescriptionFromArray(array) as? [[String: Any]])?.first,
+              let bounds = info[kCGWindowBounds as String] as? NSDictionary,
+              let frame = CGRect(dictionaryRepresentation: bounds) else { return false }
+        let displays = NSScreen.screens.map { ScreenGeometry.toAX($0.frame) }.reduce(CGRect.null) { $0.union($1) }
+        return !displays.insetBy(dx: -2, dy: -2).contains(frame)
     }
 
     /// Kept for callers that just want a fresh still.

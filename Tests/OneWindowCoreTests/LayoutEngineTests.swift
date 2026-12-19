@@ -95,6 +95,13 @@ import Testing
                 == CGPoint(x: 200, y: 0))
     }
 
+    @Test func halvesFillTheContentWithTheGapBetween() {
+        let c = CGRect(x: 215, y: 41, width: 1505, height: 994)
+        let l = LayoutEngine.half(of: c, .left, gap: 8), r = LayoutEngine.half(of: c, .right, gap: 8)
+        #expect(l.minX == c.minX && r.maxX == c.maxX && l.size == r.size && l.height == c.height)
+        #expect(r.minX - l.maxX >= 8 && r.minX - l.maxX < 10)      // whole points only
+    }
+
     @Test func gapIsOnlyBetweenTiles() {
         let (frames, length) = LayoutEngine.tiles(count: 2, sidebarSize: CGSize(width: 180, height: 1000), vertical: true,
                                                   padding: Insets(top: 10, left: 20, bottom: 10, right: 20), gap: 30, aspect: 1.4)

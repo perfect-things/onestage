@@ -64,6 +64,8 @@ public struct Settings: Codable, Equatable, Sendable {
     /// Off: it keeps its own frame and is only moved or shrunk into the main area when
     /// OneWindow places it (like eugene-tea/stage-manager); the user's own moves are left alone.
     public var keepMainWindowMaximised: Bool = true
+    /// Space between the two windows of a group.
+    public var groupGap: Double = 8
 
     public init() {}
 
@@ -87,6 +89,7 @@ public struct Settings: Codable, Equatable, Sendable {
         showBadges = (try? c.decode(Bool.self, forKey: .showBadges)) ?? d.showBadges
         mainMargins = (try? c.decode(Insets.self, forKey: .mainMargins)) ?? d.mainMargins
         keepMainWindowMaximised = (try? c.decode(Bool.self, forKey: .keepMainWindowMaximised)) ?? d.keepMainWindowMaximised
+        groupGap = (try? c.decode(Double.self, forKey: .groupGap)) ?? d.groupGap
     }
 }
 

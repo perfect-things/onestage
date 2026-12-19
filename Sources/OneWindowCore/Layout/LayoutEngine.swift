@@ -49,6 +49,13 @@ public enum LayoutEngine {
         return Layout(sidebar: sidebar, content: content, covered: covered)
     }
 
+    /// One half of `content`, for a window of a pair, with `gap` between the halves.
+    public static func half(of content: CGRect, _ side: Side, gap: Double) -> CGRect {
+        let gap = min(max(gap, Settings.spacingRange.lowerBound), Settings.spacingRange.upperBound)
+        let width = max(0, ((content.width - gap) / 2).rounded(.down))
+        return CGRect(x: side == .left ? content.minX : content.maxX - width, y: content.minY, width: width, height: content.height)
+    }
+
     /// The frame for the active window inside `content`.
     /// A resizable window fills it. A fixed-size one keeps its size and is centred;
     /// if it is larger than the area it is pinned to the area's top-left corner.

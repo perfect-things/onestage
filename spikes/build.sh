@@ -8,7 +8,7 @@ mkdir -p build
 bundle() { # name exe bundleid srcdir uielement
   local app="build/$1.app"
   rm -rf "$app"; mkdir -p "$app/Contents/MacOS"
-  swiftc -O -swift-version 5 -target arm64-apple-macosx27.3 "$4/main.swift" -o "$app/Contents/MacOS/$2"
+  swiftc -O -swift-version 5 -target arm64-apple-macosx27.3 "$4"/*.swift -o "$app/Contents/MacOS/$2"
   cat > "$app/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

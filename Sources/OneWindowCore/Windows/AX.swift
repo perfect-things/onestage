@@ -37,6 +37,16 @@ enum AX {
         return CGRect(origin: p, size: s)
     }
 
+    static func setPosition(_ el: AXUIElement, _ p: CGPoint) {
+        var p = p
+        AXUIElementSetAttributeValue(el, kAXPositionAttribute as CFString, AXValueCreate(.cgPoint, &p)!)
+    }
+
+    static func setSize(_ el: AXUIElement, _ s: CGSize) {
+        var s = s
+        AXUIElementSetAttributeValue(el, kAXSizeAttribute as CFString, AXValueCreate(.cgSize, &s)!)
+    }
+
     @discardableResult
     static func setFrame(_ el: AXUIElement, _ r: CGRect, resize: Bool) -> AXError {
         // Size, position, size: a window grown past the screen edge first gets clamped by

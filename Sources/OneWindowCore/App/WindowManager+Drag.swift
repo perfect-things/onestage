@@ -1,0 +1,367 @@
+import AppKit
+
+/// Dragging windows between the sidebar and the main area, to make pairs and break them up.
+///
+/// Two drags, one mechanism: a tile dragged with ⌥ (`beginTileDrag`), and an active window dragged
+/// by its title bar (`beginWindowDrag`). Either way a timer polls the pointer and the button until
+/// the release, so a missed event can't leave a drag hanging. While one runs (`drag` != nil)
+/// focus reports, rescans and frame corrections are ignored, and caught up with at the end.
+///
+/// The active windows make room at once: they are the real windows, resized once and slid with AX.
+extension WindowManager {
+    enum PreviewSlot { case half(Side), full }
+
+    struct Drag {
+        enum Place: Equatable { case sidebar, half(Side) }
+        let id: UInt32
+        /// From a tile; else an active window dragged by its title bar.
+        let fromTile: Bool
+        let image: CGImage?
+        /// The size of the picture under the pointer.
+        let size: CGSize
+        /// The window is narrow enough for half the main area.
+        let fits: Bool
+        var place: Place
+        /// The active window is too wide for half: nothing can be dropped beside it.
+        var refused = false
+        /// A dragged real window that is hidden while its picture is over the sidebar.
+        var hidden = false
+        var timer: Timer?
+        var escape: Any?
+    }
+
+    /// How much wider than asked a window may end up (terminals snap to whole characters).
+    static let widthSlack: CGFloat = 12
+    /// How far past the middle the pointer goes before the sides swap.
+    private static let swapSlack: CGFloat = 24
+
+    var halfWidth: CGFloat { LayoutEngine.half(of: layout.content, .left, gap: store.settings.groupGap).width }
+
+    private static var pointer: CGPoint { ScreenGeometry.toAX(CGRect(origin: NSEvent.mouseLocation, size: .zero)).origin }
+
+    private func place(at p: CGPoint, before: Drag.Place) -> Drag.Place {
+        if layout.sidebar?.contains(p) == true { return .sidebar }
+        let shift: CGFloat = switch before {
+        case .half(.left): Self.swapSlack
+        case .half(.right): -Self.swapSlack
+        case .sidebar: 0
+        }
+        return .half(p.x < layout.content.midX + shift ? .left : .right)
+    }
+
+    private func pictureFrame(at p: CGPoint, _ size: CGSize) -> CGRect {
+        CGRect(x: p.x - size.width / 2, y: p.y - size.height / 2, width: size.width, height: size.height)
+    }
+
+    /// Whether the window can be as narrow as half the main area: asked by trying, once per width.
+    private func takesHalf(_ id: UInt32) -> Bool {
+        guard let w = tracker.windows[id] else { return false }
+        let half = halfWidth
+        if let t = triedWidths[id], abs(t.asked - half) < 1 { return t.got <= half + Self.widthSlack }
+        let before = w.liveFrame
+        let got = w.tryWidth(half)
+        triedWidths[id] = (half, got)
+        let fits = got <= half + Self.widthSlack
+        // An inactive window, or one that won't be split, gets its size back.
+        if let before, !fits || !activeIDs.contains(id) { w.setFrame(before) }
+        perfLog.notice("\(id) (\(w.appName, privacy: .public)) asked for \(half) pt, took \(got): \(fits ? "fits" : "too wide", privacy: .public)")
+        return fits
+    }
+
+    // MARK: - Start
+
+    /// A tile was dragged with ⌥ held.
+    func beginTileDrag(_ id: UInt32) {
+        guard running, drag == nil, tracker.windows[id] != nil, !activeIDs.contains(id) else { return }
+        landPendingSwitch()
+        let image = picture(id)
+        let size = sidebar.tileFrame(id, fitting: image.map { CGSize(width: $0.width, height: $0.height) })?.size ?? sidebar.pictureSize
+        start(Drag(id: id, fromTile: true, image: image, size: size, fits: activeID == nil || takesHalf(id), place: .sidebar))
+        sidebar.setTileHidden(id, true)
+        dragOverlay.showPicture(image, at: pictureFrame(at: Self.pointer, size))
+        drag?.escape = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] e in
+            let isEscape = e.keyCode == 53
+            MainActor.assumeIsolated { if isEscape { self?.cancelDrag() } }
+        }
+    }
+
+    /// An active window is being dragged by its title bar.
+    func beginWindowDrag(_ id: UInt32) {
+        guard running, drag == nil, activeIDs.contains(id) else { return }
+        landPendingSwitch()
+        let image = picture(id)
+        let size = image.map { LayoutEngine.aspectFit(CGSize(width: $0.width, height: $0.height), in: CGRect(origin: .zero, size: sidebar.pictureSize)).size }
+            ?? sidebar.pictureSize
+        let side = pairs.pair(of: id)?.side(of: id)
+        start(Drag(id: id, fromTile: false, image: image, size: size, fits: true, place: .half(side ?? .left)))
+        if side != nil { outlineSlot(animated: false) }
+    }
+
+    private func start(_ d: Drag) {
+        drag = d
+        let timer = Timer(timeInterval: 1.0 / 120, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        drag?.timer = timer
+        perfLog.notice("drag of \(d.id) from the \(d.fromTile ? "sidebar" : "main area", privacy: .public)")
+    }
+
+    // MARK: - Move
+
+    private func tick() {
+        guard let d = drag else { return }
+        guard tracker.windows[d.id] != nil else { cancelDrag(); return }
+        let p = Self.pointer
+        if d.fromTile || d.hidden { dragOverlay.movePicture(to: pictureFrame(at: p, d.size)) }
+        let place = place(at: p, before: d.place)
+        if place != d.place {
+            drag?.place = place
+            if d.fromTile { previewDrop(place) } else { moveOut(place) }
+        }
+        if NSEvent.pressedMouseButtons & 1 == 0 { drop(at: p) }
+    }
+
+    /// Tile drag: the active window makes room on the side away from the pointer.
+    private func previewDrop(_ place: Drag.Place) {
+        guard let d = drag else { return }
+        if let id = activeID, pairs.pair(of: id) == nil {
+            switch place {
+            case .half(let side) where d.fits && !d.refused:
+                if takesHalf(id) { preview[id] = .half(side.opposite) } else { drag?.refused = true; preview[id] = nil }
+            default: preview[id] = nil
+            }
+            arrange(id)
+        }
+        outlineSlot(animated: true)
+    }
+
+    /// Window drag: the pair's other window swaps sides with it, or fills the main area while the
+    /// dragged one is over the sidebar.
+    private func moveOut(_ place: Drag.Place) {
+        guard let d = drag, let w = tracker.windows[d.id] else { return }
+        let other = pairs.pair(of: d.id)?.other(than: d.id)
+        switch place {
+        case .sidebar:
+            if let other { preview[other] = .full; arrange(other) }
+            // Its app is hidden and the picture takes over: the drag goes on, and macOS keeps
+            // moving the hidden window along. A window that can't be hidden this way slides
+            // under the sidebar until the release.
+            if canHideApp(of: w) {
+                drag?.hidden = true
+                dragOverlay.showPicture(d.image, at: pictureFrame(at: Self.pointer, d.size))
+                if let other { tracker.windows[other]?.bringBack() } else { activateFinder() }
+                NSRunningApplication(processIdentifier: w.pid)?.hide()
+            }
+        case .half(let side):
+            if d.hidden {
+                drag?.hidden = false
+                w.bringBack()
+                dragOverlay.hidePicture()
+            }
+            if let other {
+                preview[other] = nil
+                pairs.join(d.id, at: side, with: other)
+                arrange(other)
+            }
+        }
+        outlineSlot(animated: true)
+    }
+
+    /// Outlines where the dragged window would land.
+    private func outlineSlot(animated: Bool) {
+        guard let d = drag, case .half(let side) = d.place, !d.refused else { dragOverlay.outline(nil, animated: false); return }
+        let half = LayoutEngine.half(of: layout.content, side, gap: store.settings.groupGap)
+        if d.fromTile {
+            dragOverlay.outline(activeID == nil || !d.fits ? layout.content : half, animated: animated)
+        } else if pairs.pair(of: d.id) != nil {
+            dragOverlay.outline(half, behind: d.id, animated: animated)
+        }
+    }
+
+    /// Moves an active window to where it belongs now. Growing happens at once; shrinking too, and
+    /// then the window slides to its side.
+    private func arrange(_ id: UInt32) {
+        guard let w = tracker.windows[id] else { return }
+        let target = targetFrame(for: w)
+        let from = slider.frame(of: id) ?? w.liveFrame ?? target
+        slider.stop(id)
+        tracker.setKnownFrame(id, target)
+        guard let speed = springSpeed, target.width <= from.width + 2, abs(target.minX - from.minX) > 2 else {
+            w.setFrame(target)
+            return
+        }
+        if target.width < from.width - 2 { w.setFrame(CGRect(origin: CGPoint(x: from.minX, y: target.minY), size: target.size)) }
+        slider.slide(w, from: from.minX, to: target, speed: speed)
+    }
+
+    // MARK: - End
+
+    private func finishDrag() -> Drag? {
+        guard let d = drag else { return nil }
+        d.timer?.invalidate()
+        if let e = d.escape { NSEvent.removeMonitor(e) }
+        drag = nil
+        preview = [:]
+        dragOverlay.clear()
+        if changedDuringDrag {   // once the pictures have landed
+            changedDuringDrag = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in if self?.running == true { self?.windowsChanged() } }
+        }
+        return d
+    }
+
+    private func drop(at p: CGPoint) {
+        guard let d = finishDrag() else { return }
+        let from = pictureFrame(at: p, d.size)
+        perfLog.notice("dropped \(d.id) at \(String(describing: d.place), privacy: .public)")
+        switch (d.fromTile, d.place) {
+        case (true, .half(let side)) where !d.refused: dropTile(d, side, from: from)
+        case (true, _): flyBack(d, from: from)
+        case (false, .sidebar): dropInSidebar(d, from: from, slot: sidebar.slot(at: p))
+        case (false, .half): settle(d)
+        }
+    }
+
+    /// Stops the drag without a drop: a tile goes back, a window stays in the main area.
+    func cancelDrag() {
+        guard let p = drag.map({ pictureFrame(at: Self.pointer, $0.size) }), let d = finishDrag() else { return }
+        if d.fromTile { flyBack(d, from: p) } else { settle(d) }
+    }
+
+    private func dropTile(_ d: Drag, _ side: Side, from: CGRect) {
+        // Nothing to share with, or too wide to share: it takes over the whole main area.
+        guard let active = activeID, d.fits else { activate(d.id, from: from); return }
+        let t0 = ContinuousClock.now
+        let image = picture(d.id)
+        var leaving: [UInt32] = []
+        if !store.settings.keepMainWindowMaximised {
+            for id in [d.id, active] where pairs.pair(of: id) == nil { soloFrames[id] = soloFrames[id] ?? tracker.windows[id]?.knownFrame }
+        }
+        if let pair = pairs.pair(of: active) {
+            // It swaps places with the window under the pointer.
+            let out = pair.window(at: side)
+            leaving = [out]
+            pairs.join(d.id, at: side, with: pair.other(than: out))
+            stripOrder = WindowSorting.replace(d.id, with: out, in: stripOrder)
+        } else {
+            pairs.join(d.id, at: side, with: active)
+            stripOrder.removeAll { $0 == d.id }
+        }
+        clicked = (d.id, t0)
+        markActive(d.id)
+        sidebar.revealAllTiles()
+        relayoutSidebar(springSpeed: springSpeed)
+        transition(to: d.id, arriving: [Arrival(id: d.id, image: image, from: from)], leaving: leaving, started: t0)
+    }
+
+    /// The tile's picture returns to its tile; the active window has the main area again.
+    private func flyBack(_ d: Drag, from: CGRect) {
+        if let id = activeID { arrange(id) }
+        guard springSpeed != nil, let image = d.image, tracker.windows[d.id] != nil,
+              let to = sidebar.tileFrame(d.id, fitting: CGSize(width: image.width, height: image.height)) else {
+            sidebar.revealAllTiles()
+            return
+        }
+        let speed = store.settings.animationSpeed.speed
+        animator.play([.init(image: image, from: from, to: to, fromRadius: SidebarPanel.tileCornerRadius,
+                             toRadius: SidebarPanel.tileCornerRadius, fromShadow: 0.35, toShadow: 0)], speed: speed) {}
+        clearFlights(after: SwitchAnimator.handover(speed: speed).done, revealing: [d.id])
+    }
+
+    /// An active window was dropped on the sidebar: it becomes a tile. Its pair's other window
+    /// keeps the main area; a window that was alone is folded.
+    private func dropInSidebar(_ d: Drag, from: CGRect, slot: Int) {
+        let start = d.hidden ? from : tracker.windows[d.id]?.liveFrame ?? from
+        guard let other = pairs.remove(d.id), tracker.windows[other] != nil else {
+            fold(from: start, slot: slot)
+            straighten(d)
+            return
+        }
+        clicked = (other, .now)
+        markActive(other)
+        soloFrames[other] = nil
+        if store.settings.ordering == .stageManager { stripOrder = WindowSorting.insert(d.id, at: slot, in: stripOrder) }
+        relayoutSidebar(springSpeed: springSpeed)
+        if springSpeed != nil, let image = d.image,
+           let to = sidebar.tileFrame(d.id, fitting: CGSize(width: image.width, height: image.height)) {
+            let speed = store.settings.animationSpeed.speed
+            sidebar.setTileHidden(d.id, true)
+            animator.play([.init(image: image, from: start, to: to, fromRadius: SidebarPanel.tileCornerRadius,
+                                 toRadius: SidebarPanel.tileCornerRadius, fromShadow: 0.35, toShadow: 0)], speed: speed) {}
+            clearFlights(after: SwitchAnimator.handover(speed: speed).done, revealing: [d.id])
+        }
+        tracker.windows[other]?.bringBack()
+        if let w = tracker.windows[d.id] { putAway(w) }
+        straighten(d)
+        reconcile(other, check: 0)
+    }
+
+    /// The drag left the window half off the screen. Once it is out of sight it is sent back to where
+    /// it will be shown next (the window server follows when its app is shown).
+    ///
+    /// An app hidden during the drag doesn't know that macOS moved its window along: it reports the
+    /// old place, and ignores being sent there. So the window is moved by a point first.
+    private func straighten(_ d: Drag) {
+        Task {
+            try? await Task.sleep(for: .milliseconds(d.hidden ? 300 : 600))
+            guard running, drag?.id != d.id, !activeIDs.contains(d.id), let w = tracker.windows[d.id] else { return }
+            let target = targetFrame(for: w)
+            w.setOrigin(CGPoint(x: target.minX + 1, y: target.minY + 1))
+            w.setFrame(target)
+            tracker.setKnownFrame(d.id, target)
+            try? await Task.sleep(for: .milliseconds(200))   // let it redraw
+            await thumbnails.refresh(d.id)
+        }
+    }
+
+    /// A window dropped in the main area goes where it belongs.
+    private func settle(_ d: Drag) {
+        clicked = (d.id, .now)
+        if d.hidden { tracker.windows[d.id]?.bringBack() }
+        markActive(d.id)
+        for id in activeIDs where !slider.isMoving(id) { reconcile(id, check: 0) }
+    }
+}
+
+/// Slides real windows sideways with AX, on the switch animation's spring.
+@MainActor
+final class WindowSlider {
+    private struct Slide { let window: ManagedWindow; let from: CGFloat; let to: CGRect; let start: Double; let omega: Double; var x: CGFloat }
+    private var slides: [UInt32: Slide] = [:]
+    private var timer: Timer?
+
+    func isMoving(_ id: UInt32) -> Bool { slides[id] != nil }
+
+    /// Where a sliding window is now; nil if it isn't sliding.
+    func frame(of id: UInt32) -> CGRect? {
+        slides[id].map { CGRect(x: $0.x, y: $0.to.minY, width: $0.to.width, height: $0.to.height) }
+    }
+
+    func stop(_ id: UInt32) { slides[id] = nil }
+
+    func slide(_ w: ManagedWindow, from: CGFloat, to: CGRect, speed: Double) {
+        slides[w.windowID] = Slide(window: w, from: from, to: to, start: CACurrentMediaTime(),
+                                   omega: SwitchAnimator.spring(speed: speed).stiffness.squareRoot() * 1.5, x: from)
+        guard timer == nil else { return }
+        let t = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+
+    private func tick() {
+        for (id, s) in slides {
+            let wt = s.omega * (CACurrentMediaTime() - s.start)
+            let left = (1 + wt) * exp(-wt)   // critically damped: the share of the way still to go
+            if left < 0.002 {
+                slides[id] = nil
+                s.window.setFrame(s.to)
+            } else {
+                let x = (s.to.minX + (s.from - s.to.minX) * left).rounded()
+                slides[id]?.x = x
+                s.window.setOrigin(CGPoint(x: x, y: s.to.minY))
+            }
+        }
+        if slides.isEmpty { timer?.invalidate(); timer = nil }
+    }
+}

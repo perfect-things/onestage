@@ -78,6 +78,59 @@ extension ManagedWindow {
         }
     }
 
+    /// Moves the window without resizing it (one AX call, about 1 ms).
+    @MainActor func setOrigin(_ p: CGPoint) {
+        switch handle {
+        case .ax(let el): AX.setPosition(el, p)
+        case .own:
+            guard let win = ownWindow else { return }
+            win.setFrameOrigin(ScreenGeometry.toAppKit(CGRect(origin: p, size: win.frame.size)).origin)
+        }
+    }
+
+    /// The width the window takes when asked for `width`: at least its minimum, which apps don't
+    /// publish. The window is left at that size. Works on hidden and minimized windows too.
+    @MainActor func tryWidth(_ width: CGFloat) -> CGFloat {
+        guard let size = liveFrame?.size else { return width }
+        guard isResizable else { return size.width }
+        switch handle {
+        case .ax(let el):
+            AXUIElementSetMessagingTimeout(el, 0.5)   // a hung app mustn't hold up the drag
+            defer { AXUIElementSetMessagingTimeout(el, 0) }
+            AX.setSize(el, CGSize(width: width, height: size.height))
+            return AX.size(el)?.width ?? width
+        case .own:
+            guard let win = ownWindow else { return width }
+            return max(width, win.minSize.width, win.frameRect(forContentRect: CGRect(origin: .zero, size: win.contentMinSize)).width)
+        }
+    }
+
+    /// Shows the window (unhide / un-minimize) on top of its app's windows, without focusing it:
+    /// the other window of a pair.
+    @MainActor func show() {
+        switch handle {
+        case .ax(let el):
+            NSRunningApplication(processIdentifier: pid)?.unhide()
+            AX.setBool(el, kAXMinimizedAttribute, false)
+            AXUIElementPerformAction(el, kAXRaiseAction as CFString)
+        case .own(let n):
+            guard let win = ownWindow else { return }
+            OwnWindows.putAway.remove(n)
+            if win.isMiniaturized { win.deminiaturize(nil) }
+            win.orderFrontRegardless()
+        }
+    }
+
+    /// Makes the window its app's focused one again, when the app is already active.
+    @MainActor func refocus() {
+        switch handle {
+        case .ax(let el):
+            AX.setBool(el, kAXMainAttribute, true)
+            AX.setBool(el, kAXFocusedAttribute, true)
+        case .own: ownWindow?.makeKeyAndOrderFront(nil)
+        }
+    }
+
     /// Shows the window (unhide / un-minimize) and gives it keyboard focus.
     ///
     /// Focus: since macOS 14 activation is cooperative. Only the *active* app may hand activation

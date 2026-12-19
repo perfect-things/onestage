@@ -160,3 +160,21 @@ A Stage Manager replacement of about 188k lines. Its docs (`docs/ARCHITECTURE.md
 | Safari video | fresh | black (mean 6) | black |
 
 `CGWindowListCreateImage` returns nothing for hidden or minimized windows. ScreenCaptureKit fails on them outright (`-3811`). So `SLSHWCaptureWindowList` is what makes hover refresh possible with OneWindow's hide/minimize model: fresh content for apps that keep drawing, the last frame for apps that throttle, and black for video (rejected by `FrameCheck`, so the cached still is kept).
+
+## Window groups (`groups` mode, 2026-12-19)
+Two Ticker processes at floating level, so the running OneWindow ignored them. Synthetic mouse events. Test apps only: real apps resize more slowly. Plan: `docs/window-groups.md`.
+
+| Check | Result |
+|---|---|
+| AX resize, 20 times | call 3 ms median; new size in the window server after 16 ms median, 24 ms worst |
+| AX move at 60 Hz, 60 steps | 0.9 ms median, 2.6 ms worst |
+| Both apps hidden, then shown as a pair (12 runs) | both on screen within 50 ms; focus on the intended window 12/12, in either order |
+| Partner unhidden after the other app was already frontmost (as after ⌘Tab) | on screen in 21 ms; focus stayed 6/6 |
+| Same-app partner un-minimized | on screen in 36 ms, but it **took the focus 4/4**. Setting `AXMain` on the other window gets it back 4/4 |
+| Another app's title-bar drag, seen by a global mouse monitor | 60 of 60 drag events and the release; only 6 AX "moved" notices |
+| Dragged window resized mid-drag | keeps the new size and keeps following the pointer |
+| Dragged window's app hidden mid-drag | the remaining 30 drag events and the release still arrive |
+| Drag starting in our non-activating panel | all events arrive, 25 of 30 of them outside the panel; the front app doesn't change |
+| Minimum width found by asking for 600 pt and reading back (window minimum 800; `minwidth` mode) | read back 800 while visible (23 ms), app hidden (10 ms) and minimized (4 ms); the original width was restored each time. AX has no minimum-size attribute |
+
+Not tested: real apps' minimum widths, macOS edge tiling (off on this Mac), a minimized window's real ⌘Tab.

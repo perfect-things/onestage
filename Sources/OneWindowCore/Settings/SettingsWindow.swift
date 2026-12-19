@@ -255,6 +255,11 @@ struct MainWindowPane: View {
                 } label: {
                     SettingLabel("Margin", hint: "Space around the active window. The margin on the sidebar's side is also the gap to the sidebar; a larger right margin keeps desktop icons reachable.")
                 }
+                LabeledContent {
+                    NumberField(value: points($store.settings.groupGap))
+                } label: {
+                    SettingLabel("Gap between grouped windows", hint: "Hold ⌥ and drag a window from the sidebar onto the main window to show them side by side.")
+                }
             }
         }
     }
