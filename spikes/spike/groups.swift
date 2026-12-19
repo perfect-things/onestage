@@ -213,7 +213,7 @@ private final class ProbePanel: NSPanel {
     axSetBool(w, kAXMinimizedAttribute, true); await ms(1200); await probe("minimized"); axSetBool(w, kAXMinimizedAttribute, false); await ms(600)
 }
 
-/// Drives a running OneWindow: --path "x,y;x,y;…" [--option 1] [--shots /dir]: presses at the first point, drags through
+/// Drives a running OneWindow: --path "x,y;x,y;…" [--option 1] [--slip 0] [--shots /dir]: presses at the first point, drags through
 /// the others (with ⌥ held at the press if asked), releases. One point is a click. Saves the display after every leg and at the end.
 @MainActor func modeDrag() async throws {
     let pts = (arg("--path") ?? "").split(separator: ";").map { p -> CGPoint in
@@ -248,6 +248,9 @@ private final class ProbePanel: NSPanel {
                 e?.flags = []
                 if type != .mouseMoved { e?.setIntegerValueField(.mouseEventClickState, value: Int64(i + 1)) }
                 e?.post(tap: .cghidEventTap); await ms(30)
+                if type == .leftMouseDown, argInt("--slip", 0) > 0 {   // the pointer slips while pressed
+                    send(.leftMouseDragged, CGPoint(x: p.x, y: p.y + Double(argInt("--slip", 0)))); await ms(30)
+                }
             }
             await ms(60)
         }
@@ -272,5 +275,14 @@ private final class ProbePanel: NSPanel {
     log("front: \(front?.localizedName ?? "?") \(front?.processIdentifier ?? 0)")
     for w in (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], 0) as? [[String: Any]]) ?? [] where (w[kCGWindowLayer as String] as? Int) == 0 {
         log("on screen: \(w[kCGWindowOwnerName as String] ?? "?") pid \(w[kCGWindowOwnerPID as String] ?? 0) id \(w[kCGWindowNumber as String] ?? 0) \(NSDictionary(dictionary: w[kCGWindowBounds as String] as? [String: Any] ?? [:]).description.filter { !"\n ".contains($0) })")
+    }
+}
+
+/// Which running apps have AXEnhancedUserInterface on: AppKit then animates every resize asked for through AX.
+@MainActor func modeEnhanced() async {
+    for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular {
+        var v: CFTypeRef?
+        let e = AXUIElementCopyAttributeValue(AXUIElementCreateApplication(app.processIdentifier), "AXEnhancedUserInterface" as CFString, &v)
+        log("\(app.localizedName ?? "?"): \(e == .success ? "\(v as? Bool ?? false)" : "error \(e.rawValue)")")
     }
 }

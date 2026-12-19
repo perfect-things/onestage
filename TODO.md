@@ -4,3 +4,4 @@
 
 
 ## Enhancements:
+- [ ] keep PIP windows as they are

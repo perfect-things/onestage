@@ -557,6 +557,7 @@ Task {
         case "groups": try await modeGroups()
         case "drag": try await modeDrag()
         case "minwidth": await modeMinWidth()
+        case "enhanced": await modeEnhanced()
         case "list": try await modeList()
         case "thumbs": try await modeThumbs()
         case "hidetest": try await modeHideTest()

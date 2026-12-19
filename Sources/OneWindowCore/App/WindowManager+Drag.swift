@@ -2,7 +2,7 @@ import AppKit
 
 /// Dragging windows between the sidebar and the main area, to make pairs and break them up.
 ///
-/// Two drags, one mechanism: a tile dragged with ⌥ (`beginTileDrag`), and an active window dragged
+/// Two drags, one mechanism: a dragged tile (`beginTileDrag`), and an active window dragged
 /// by its title bar (`beginWindowDrag`). Either way a timer polls the pointer and the button until
 /// the release, so a missed event can't leave a drag hanging. While one runs (`drag` != nil)
 /// focus reports, rescans and frame corrections are ignored, and caught up with at the end.
@@ -19,9 +19,12 @@ extension WindowManager {
         let image: CGImage?
         /// The size of the picture under the pointer.
         let size: CGSize
-        /// The window is narrow enough for half the main area.
-        let fits: Bool
+        /// The window is narrow enough for half the main area. Checked when a tile first leaves the
+        /// sidebar: checking resizes the window, which would slow down a click that slipped into a drag.
+        var fits = true
         var place: Place
+        /// A tile that has been outside the sidebar. One that hasn't may be a click that slipped.
+        var leftSidebar = false
         /// The active window is too wide for half: nothing can be dropped beside it.
         var refused = false
         /// A dragged real window that is hidden while its picture is over the sidebar.
@@ -70,13 +73,13 @@ extension WindowManager {
 
     // MARK: - Start
 
-    /// A tile was dragged with ⌥ held.
+    /// A tile was pressed and moved.
     func beginTileDrag(_ id: UInt32) {
         guard running, drag == nil, tracker.windows[id] != nil, !activeIDs.contains(id) else { return }
         landPendingSwitch()
         let image = picture(id)
         let size = sidebar.tileFrame(id, fitting: image.map { CGSize(width: $0.width, height: $0.height) })?.size ?? sidebar.pictureSize
-        start(Drag(id: id, fromTile: true, image: image, size: size, fits: activeID == nil || takesHalf(id), place: .sidebar))
+        start(Drag(id: id, fromTile: true, image: image, size: size, place: .sidebar))
         sidebar.setTileHidden(id, true)
         dragOverlay.showPicture(image, at: pictureFrame(at: Self.pointer, size))
         drag?.escape = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] e in
@@ -93,7 +96,7 @@ extension WindowManager {
         let size = image.map { LayoutEngine.aspectFit(CGSize(width: $0.width, height: $0.height), in: CGRect(origin: .zero, size: sidebar.pictureSize)).size }
             ?? sidebar.pictureSize
         let side = pairs.pair(of: id)?.side(of: id)
-        start(Drag(id: id, fromTile: false, image: image, size: size, fits: true, place: .half(side ?? .left)))
+        start(Drag(id: id, fromTile: false, image: image, size: size, place: .half(side ?? .left)))
         if side != nil { outlineSlot(animated: false) }
     }
 
@@ -124,6 +127,10 @@ extension WindowManager {
 
     /// Tile drag: the active window makes room on the side away from the pointer.
     private func previewDrop(_ place: Drag.Place) {
+        if let d = drag, !d.leftSidebar, place != .sidebar {
+            drag?.leftSidebar = true
+            drag?.fits = activeID == nil || takesHalf(d.id)
+        }
         guard let d = drag else { return }
         if let id = activeID, pairs.pair(of: id) == nil {
             switch place {
@@ -217,6 +224,8 @@ extension WindowManager {
         perfLog.notice("dropped \(d.id) at \(String(describing: d.place), privacy: .public)")
         switch (d.fromTile, d.place) {
         case (true, .half(let side)) where !d.refused: dropTile(d, side, from: from)
+        // Never left the sidebar and released on its own tile: a click whose pointer slipped.
+        case (true, .sidebar) where !d.leftSidebar && sidebar.isOnTile(d.id, p): activate(d.id, from: from)
         case (true, _): flyBack(d, from: from)
         case (false, .sidebar): dropInSidebar(d, from: from, slot: sidebar.slot(at: p))
         case (false, .half): settle(d)
@@ -355,7 +364,9 @@ final class WindowSlider {
             let left = (1 + wt) * exp(-wt)   // critically damped: the share of the way still to go
             if left < 0.002 {
                 slides[id] = nil
-                s.window.setFrame(s.to)
+                // Only the position: the size is already set, and Chromium answers another resize
+                // right after a move by going back to the place before it (2 pt short).
+                s.window.setOrigin(s.to.origin)
             } else {
                 let x = (s.to.minX + (s.from - s.to.minX) * left).rounded()
                 slides[id]?.x = x

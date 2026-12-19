@@ -97,7 +97,7 @@ extension ManagedWindow {
         case .ax(let el):
             AXUIElementSetMessagingTimeout(el, 0.5)   // a hung app mustn't hold up the drag
             defer { AXUIElementSetMessagingTimeout(el, 0) }
-            AX.setSize(el, CGSize(width: width, height: size.height))
+            AX.unanimated(el) { AX.setSize(el, CGSize(width: width, height: size.height)) }
             return AX.size(el)?.width ?? width
         case .own:
             guard let win = ownWindow else { return width }

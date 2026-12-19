@@ -51,7 +51,7 @@ swift test                # unit tests (OneWindowCoreTests, Swift Testing)
     apps without a plausible window aren't asked (their helper processes time out on AX).
   - AppKit sends every click of a multi-click sequence to the view that got the first one, so
     rapid clicks moving across tiles all went to the first tile. `SidebarNSPanel.sendEvent` hit-tests
-    each press itself and calls the tile directly. Don't move tile clicks back into `mouseDown`.
+    each press itself and calls that tile at the release (the log says how long it was held). Don't move tile clicks back into `mouseDown`.
     It hit-tests against `destinations`, not the tile views: a view that slid (or is sliding)
     can report a stale frame, which sent clicks to the mirrored tile.
     The panel sets `ignoresMouseEvents = false` explicitly: a transparent window otherwise lets
@@ -119,7 +119,8 @@ swift test                # unit tests (OneWindowCoreTests, Swift Testing)
 - Window groups (`docs/window-groups.md`): two windows side by side, one sidebar tile. `WindowPairs` is the
   pure model; a pair's tile goes by its left window's ID, so `stripOrder` stays a list of window IDs.
   `activeID` is the focused window, `activeIDs` everything in the main area: use the latter to decide what to put away.
-  - Drags (`WindowManager+Drag`): a tile with ⌥ held (a plain press must keep switching at once), or an active
+  - Drags (`WindowManager+Drag`): a pressed tile moved more than 4 pt (the user's call: tiles therefore switch on
+    release, not on press; a drag that never left the sidebar and ends on its own tile counts as a click), or an active
     window by its title bar (moved without resizing while the button is down). A timer polls the pointer and
     button; while `drag` is set, rescans, focus reports and frame corrections are ignored.
   - `preview` overrides where active windows go during a drag. Real windows are resized once and slid with AX
@@ -128,8 +129,10 @@ swift test                # unit tests (OneWindowCoreTests, Swift Testing)
     A dragged window that is too wide replaces the active ones; beside an active one that is too wide nothing can be dropped.
   - A window dragged over the sidebar has its app hidden and a picture takes over; macOS keeps moving the
     hidden window along with the drag. Same-app, Finder and menu-bar windows slide under the sidebar instead.
+  - Cra, Claude and VS Code have `AXEnhancedUserInterface` on, which makes AppKit animate AX resizes and put the window back
+    at its old position meanwhile. Resize only inside `AX.unanimated` (`AX.setFrame` does), which turns it off for the call.
   - Un-minimizing a same-app partner takes the focus a moment later: `keepFocus` gives it back.
-  - To drive it: `spikes` mode `drag` (`--path`, `--option`, `--clicks`, `--cmdtab`, `--shots`) with Ticker windows.
+  - To drive it: `spikes` mode `drag` (`--path`, `--option`, `--clicks`, `--slip`, `--cmdtab`, `--shots`) with Ticker windows.
     It clicks whatever is on screen, so check that OneWindow is running first.
 - Sidebar geometry: an edge strip (`sidebarSize` × screen), tiles inside `sidebarPadding`, with
   `tileGap` only *between* tiles. The main window's four `mainMargins` are the only space around

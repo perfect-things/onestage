@@ -11,12 +11,12 @@ Two windows share the main area side by side and act as one entry: one sidebar t
 Feasible: the risky mechanisms worked in a PoC with test apps. Two things still need checking with real apps
 (steps 1 and 2): whether they shrink to half the main area, and ⌘Tab itself (the PoC only imitated it).
 
-Grouping uses **⌥-drag** on a tile, so a plain press keeps switching at once, exactly as now.
+Grouping uses a **plain drag** on a tile (decided 2026-12-19, after a first version with ⌥), so tiles switch on release instead of on press.
 
 ## Behaviour
 
 ### Making a group (sidebar → main area)
-1. Hold ⌥, press a tile and move more than 4 pt: a drag starts. The window's picture follows the pointer; its tile's slot stays, empty.
+1. Press a tile and move more than 4 pt: a drag starts. The window's picture follows the pointer; its tile's slot stays, empty.
 2. Pointer enters the main area: the active window shrinks to half; the free half is outlined.
 3. The free half is the one under the pointer. Crossing the middle swaps the sides (animated), with
    about 24 pt of slack so it doesn't flicker at the line.
@@ -66,11 +66,14 @@ Reordering tiles by dragging inside the sidebar (an existing TODO) can later use
 - **B. Overlapping stack**, like Stage Manager. Same size too, but one window is partly covered and left/right is less clear.
 - **C. Framed pair.** Two full tiles in a frame. Biggest pictures, but twice as tall, so every switch to or from a group moves the other tiles.
 
-## ⌥-drag
+## Tile drag
 
-- A plain press switches at once, as now. A press with ⌥ records the tile and waits: moving more than 4 pt drags
-  it, releasing before that switches to it. ⌥ only matters at the press; it can be let go during the drag.
-- Decided: ⌥, not ⌘. Known side effect: on a **title bar**, macOS uses ⌥-drag for its own tiling. Someone who holds ⌥
+- A press records the tile and waits: moving more than 4 pt drags it, releasing before that switches to it. The switch
+  therefore starts later by as long as the button is held. The log has it for every click ("tile held for N ms").
+- A click whose pointer slips becomes a drag. If it never left the sidebar and is released on its own tile, it still switches.
+- A group's tile can't be dragged; releasing it always switches to it.
+- The first version (commit `97d2a3d`) needed ⌥ at the press and switched on press without it. Dropped after trying both:
+  the user's clicks are held for about 0.1 s, which is fast enough. Its side effect was that on a **title bar**, macOS uses ⌥-drag for its own tiling. Someone who holds ⌥
   there by habit gets that, and OneWindow puts the window back about a second later. Tiles aren't affected.
 - `SidebarNSPanel.sendEvent` stays the only router (it must also handle dragged and released), so the fix for rapid clicks keeps working.
 - Dragging a window in the main area by its title bar needs no key.
@@ -79,7 +82,7 @@ Reordering tiles by dragging inside the sidebar (an existing TODO) can later use
 
 Apps don't publish a minimum width, but it can be found: ask for half the width, read back what the window took, and restore
 it. In the PoC this also worked while the app was hidden or the window minimized, in 4–23 ms.
-The dragged window is checked when the ⌥-drag starts; it is hidden, so nothing shows. The active window is visible, so it is
+The dragged window is checked when its tile first leaves the sidebar; it is hidden, so nothing shows. The active window is visible, so it is
 checked only when the pointer enters the main area, where it has to shrink anyway. The outline appears only if both fit. The answer is
 remembered per window and checked again if the main area changes size.
 
@@ -120,7 +123,7 @@ Each one leaves a working app.
 1. **Entries instead of `activeID`**, the split layout, the gap setting and tests. Groups can only be made through the
    debug hook. Check: single switching is as fast as before, and real apps' minimum widths are recorded.
 2. **Groups in the sidebar**: the tile, switching, ⌘Tab, folding, closing and quitting. Check: focus is right for pairs from two apps and from one app.
-3. **Sidebar → main**: the ⌥-drag, the minimum-width check, the split preview, the drop, replacing a half, cancelling. Check: rapid clicks across tiles still hit the right ones.
+3. **Sidebar → main**: the drag, the minimum-width check, the split preview, the drop, replacing a half, cancelling. Check: rapid clicks across tiles still hit the right ones.
 4. **Main → sidebar**: swapping sides, dragging out, folding a single window by dragging.
 5. **Polish**: animation look, top and bottom sidebars, `CLAUDE.md`.
 

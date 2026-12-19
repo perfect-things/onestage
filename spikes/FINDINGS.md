@@ -176,5 +176,7 @@ Two Ticker processes at floating level, so the running OneWindow ignored them. S
 | Dragged window's app hidden mid-drag | the remaining 30 drag events and the release still arrive |
 | Drag starting in our non-activating panel | all events arrive, 25 of 30 of them outside the panel; the front app doesn't change |
 | Minimum width found by asking for 600 pt and reading back (window minimum 800; `minwidth` mode) | read back 800 while visible (23 ms), app hidden (10 ms) and minimized (4 ms); the original width was restored each time. AX has no minimum-size attribute |
+| `AXEnhancedUserInterface` (`enhanced` mode) | on in Cra, Claude and VS Code, off in Finder and Things. While on, AX resizes are animated and undo a move made meanwhile: Cra shrank to the left half instead of the right. Off during the resize, it lands right at once |
+| Cra: move, then a resize to the size it already has | ends 2 pt short of the move; a move alone is exact |
 
 Not tested: real apps' minimum widths, macOS edge tiling (off on this Mac), a minimized window's real ⌘Tab.

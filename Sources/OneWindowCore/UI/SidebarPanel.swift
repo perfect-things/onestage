@@ -21,7 +21,7 @@ struct TileModel {
 final class SidebarPanel {
     var onClick: ((UInt32) -> Void)?
     var onHover: ((UInt32) -> Void)?
-    /// Called when a tile pressed with ⌥ is dragged.
+    /// Called when a single window's tile is dragged.
     var onDrag: ((UInt32) -> Void)? {
         didSet { (panel as? SidebarNSPanel)?.onTileDrag = onDrag }
     }
@@ -146,9 +146,19 @@ final class SidebarPanel {
 
     var windowNumber: Int { panel.windowNumber }
 
+    /// Whether `point` (AX coordinates) is on the tile of window `id`.
+    func isOnTile(_ id: UInt32, _ point: CGPoint) -> Bool {
+        guard let tileID = tileOf[id], let frame = destinations[tileID] else { return false }
+        return frame.contains(documentPoint(point))
+    }
+
+    private func documentPoint(_ point: CGPoint) -> NSPoint {
+        document.convert(panel.convertPoint(fromScreen: ScreenGeometry.toAppKit(CGRect(origin: point, size: .zero)).origin), from: nil)
+    }
+
     /// Where in the strip a window dropped at `point` (AX coordinates) goes.
     func slot(at point: CGPoint) -> Int {
-        let p = document.convert(panel.convertPoint(fromScreen: ScreenGeometry.toAppKit(CGRect(origin: point, size: .zero)).origin), from: nil)
+        let p = documentPoint(point)
         return order.count { id in destinations[id].map { vertical ? $0.midY < p.y : $0.midX < p.x } ?? false }
     }
 
@@ -189,9 +199,10 @@ private final class SidebarNSPanel: NSPanel {
     /// The tile under a point in window coordinates.
     var tileAt: ((NSPoint) -> TileView?)?
     var onEmptyPress: (() -> Void)?
-    /// Called once when a tile pressed with ⌥ moves further than `dragSlack`.
+    /// Called once when a pressed tile (a single window's) moves further than `dragSlack`.
     var onTileDrag: ((UInt32) -> Void)?
-    private var held: (tile: TileView, at: NSPoint)?
+    /// The pressed tile: the release switches to it, unless the press became a drag.
+    private var held: (tile: TileView, at: NSPoint, since: TimeInterval)?
     private static let dragSlack: CGFloat = 4
 
     /// The strip reaches behind the menu bar; AppKit would push it below.
@@ -200,23 +211,30 @@ private final class SidebarNSPanel: NSPanel {
     override func sendEvent(_ event: NSEvent) {
         // Hit-test against where tiles are going, not their views: a sliding tile's view still
         // reports its old frame, so the click would go to the tile that used to be there.
-        if event.type == .leftMouseDown, let tile = tileAt?(event.locationInWindow) {
-            // With ⌥ the press may become a drag, so a single window's tile waits for the release.
-            if event.modifierFlags.contains(.option), !tile.isPair { held = (tile, event.locationInWindow) } else { tile.press() }
+        if event.type == .leftMouseDown {
+            held = nil
+            guard let tile = tileAt?(event.locationInWindow) else {
+                onEmptyPress?()   // like a click on the desktop
+                return
+            }
+            held = (tile, event.locationInWindow, event.timestamp)
             return
         }
         if let held {
             if event.type == .leftMouseDragged {
                 let p = event.locationInWindow
-                guard hypot(p.x - held.at.x, p.y - held.at.y) > Self.dragSlack else { return }
+                guard !held.tile.isPair, hypot(p.x - held.at.x, p.y - held.at.y) > Self.dragSlack else { return }
                 self.held = nil
                 onTileDrag?(held.tile.windowID)
                 return
             }
-            if event.type == .leftMouseUp { self.held = nil; held.tile.press(); return }
+            if event.type == .leftMouseUp {
+                self.held = nil
+                perfLog.notice("tile held for \(Int((event.timestamp - held.since) * 1000)) ms")
+                held.tile.press()
+                return
+            }
         }
-        // A press on the sidebar's empty space is like a click on the desktop.
-        if event.type == .leftMouseDown { onEmptyPress?(); return }
         super.sendEvent(event)
     }
 }
@@ -355,7 +373,7 @@ private final class TileView: NSView {
     }
 
     override func mouseEntered(with event: NSEvent) { onHover?(windowID) }
-    /// Called by the panel for every press on this tile (see `SidebarNSPanel`).
+    /// Called by the panel for every click on this tile, at the release (see `SidebarNSPanel`).
     func press() { onClick?(windowID) }
     /// Presses never reach here (the panel routes them); kept so none travels up the chain.
     override func mouseDown(with event: NSEvent) {}

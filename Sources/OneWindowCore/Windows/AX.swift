@@ -52,10 +52,30 @@ enum AX {
         // Size, position, size: a window grown past the screen edge first gets clamped by
         // AppKit, so set size again once it is in place.
         var origin = r.origin, size = r.size
-        if resize { AXUIElementSetAttributeValue(el, kAXSizeAttribute as CFString, AXValueCreate(.cgSize, &size)!) }
-        let e = AXUIElementSetAttributeValue(el, kAXPositionAttribute as CFString, AXValueCreate(.cgPoint, &origin)!)
-        if resize { AXUIElementSetAttributeValue(el, kAXSizeAttribute as CFString, AXValueCreate(.cgSize, &size)!) }
-        return e
+        guard resize else { return AXUIElementSetAttributeValue(el, kAXPositionAttribute as CFString, AXValueCreate(.cgPoint, &origin)!) }
+        return unanimated(el) {
+            AXUIElementSetAttributeValue(el, kAXSizeAttribute as CFString, AXValueCreate(.cgSize, &size)!)
+            let e = AXUIElementSetAttributeValue(el, kAXPositionAttribute as CFString, AXValueCreate(.cgPoint, &origin)!)
+            AXUIElementSetAttributeValue(el, kAXSizeAttribute as CFString, AXValueCreate(.cgSize, &size)!)
+            return e
+        }
+    }
+
+    /// Runs `resize` with the app's `AXEnhancedUserInterface` off, and turns it back on.
+    ///
+    /// While it is on (Chromium and Electron apps have it on once something has used their
+    /// accessibility), AppKit animates every resize asked for through AX, and each step of that
+    /// animation puts the window back at its old position, undoing any move made meanwhile.
+    static func unanimated<T>(_ window: AXUIElement, _ resize: () -> T) -> T {
+        var pid: pid_t = 0
+        guard AXUIElementGetPid(window, &pid) == .success else { return resize() }
+        let app = AXUIElementCreateApplication(pid), key = "AXEnhancedUserInterface"
+        AXUIElementSetMessagingTimeout(app, 0.5)
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, key as CFString, &value) == .success, value as? Bool == true else { return resize() }
+        setBool(app, key, false)
+        defer { setBool(app, key, true) }
+        return resize()
     }
 
     static func isSettable(_ el: AXUIElement, _ attr: String) -> Bool {
