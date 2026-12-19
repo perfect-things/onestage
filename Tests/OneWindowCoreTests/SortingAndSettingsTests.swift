@@ -5,22 +5,17 @@ import Testing
 
 struct W: SortableWindow {
     let windowID: UInt32
-    let sortTitle: String
     let lastActivated: UInt64
 }
 
 @Suite struct WindowSortingTests {
-    let ws = [W(windowID: 3, sortTitle: "Safari Apple", lastActivated: 5),
-              W(windowID: 1, sortTitle: "Terminal zsh", lastActivated: 9),
-              W(windowID: 2, sortTitle: "notes", lastActivated: 0),
-              W(windowID: 4, sortTitle: "Mail Inbox", lastActivated: 0)]
+    let ws = [W(windowID: 3, lastActivated: 5),
+              W(windowID: 1, lastActivated: 9),
+              W(windowID: 2, lastActivated: 0),
+              W(windowID: 4, lastActivated: 0)]
 
     @Test func recentFirstThenStableByID() {
         #expect(WindowSorting.sorted(ws, by: .recent, stripOrder: []).map(\.windowID) == [1, 3, 2, 4])
-    }
-
-    @Test func alphabeticalIgnoresCase() {
-        #expect(WindowSorting.sorted(ws, by: .alphabetical, stripOrder: []).map(\.windowID) == [4, 2, 3, 1])
     }
 
     @Test func stageManagerKeepsStripOrderAndPutsNewFirst() {
@@ -89,9 +84,18 @@ struct W: SortableWindow {
 @Suite struct SettingsTests {
     @Test func roundTrip() throws {
         var s = Settings()
-        s.sidebarPosition = .bottom; s.mainMargins = Insets(right: 100); s.ordering = .alphabetical
+        s.sidebarPosition = .bottom; s.mainMargins = Insets(right: 100); s.ordering = .recent
         let back = try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(s))
         #expect(back == s)
+    }
+
+    @Test func widthsSavedAsAShareOfTheScreenBecomePoints() throws {
+        #expect(Settings.thickness(share: 0.1, of: 1728) == 170)
+        #expect(Settings.thickness(share: 0.5, of: 3840) == 600)
+        let old = try JSONDecoder().decode(Settings.self, from: Data(#"{"sidebarSize":0.5,"ordering":"alphabetical"}"#.utf8))
+        #expect(old.sidebarThickness > 200 && old.ordering == .stageManager)
+        let new = try JSONDecoder().decode(Settings.self, from: Data(#"{"sidebarSize":0.5,"sidebarThickness":130}"#.utf8))
+        #expect(new.sidebarThickness == 130)
     }
 
     @Test func missingAndUnknownFieldsFallBackToDefaults() throws {
@@ -100,7 +104,7 @@ struct W: SortableWindow {
         #expect(s.sidebarPosition == .right)
         #expect(s.tileGap == 24)
         #expect(s.ordering == .stageManager)                    // "someday" no longer exists
-        #expect(s.sidebarSize == Settings().sidebarSize)
+        #expect(s.sidebarThickness == 200)
     }
 
     @Test func defaults() {

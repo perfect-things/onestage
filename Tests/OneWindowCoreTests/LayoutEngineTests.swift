@@ -7,12 +7,12 @@ import Testing
 
     func settings(_ edit: (inout Settings) -> Void = { _ in }) -> Settings {
         var s = Settings()
-        s.sidebarSize = 0.1; s.mainMargins = .all(0)
+        s.sidebarThickness = 173; s.mainMargins = .all(0)
         edit(&s)
         return s
     }
 
-    @Test func leftSidebarIsAnEdgeStripSizedByShare() {
+    @Test func leftSidebarIsAnEdgeStrip() {
         let l = LayoutEngine.layout(screen: screen, settings: settings())
         #expect(l.sidebar == CGRect(x: 0, y: 33, width: 173, height: 1084))
         #expect(l.content == CGRect(x: 173, y: 33, width: 1555, height: 1084))
@@ -28,10 +28,10 @@ import Testing
         let r = LayoutEngine.layout(screen: screen, settings: settings { $0.sidebarPosition = .right })
         #expect(r.sidebar == CGRect(x: 1555, y: 33, width: 173, height: 1084))
         #expect(r.content.maxX == 1555)
-        let t = LayoutEngine.layout(screen: screen, settings: settings { $0.sidebarPosition = .top })
+        let t = LayoutEngine.layout(screen: screen, settings: settings { $0.sidebarPosition = .top; $0.sidebarThickness = 108 })
         #expect(t.sidebar == CGRect(x: 0, y: 33, width: 1728, height: 108))
         #expect(t.content.minY == 141)
-        let b = LayoutEngine.layout(screen: screen, settings: settings { $0.sidebarPosition = .bottom })
+        let b = LayoutEngine.layout(screen: screen, settings: settings { $0.sidebarPosition = .bottom; $0.sidebarThickness = 108 })
         #expect(b.sidebar == CGRect(x: 0, y: 1009, width: 1728, height: 108))
         #expect(b.content.maxY == 1009)
     }
@@ -72,10 +72,13 @@ import Testing
         #expect(l.content == CGRect(x: 20, y: 53, width: 1688, height: 1044))
     }
 
-    @Test func shareAndMarginsAreClamped() {
-        let l = LayoutEngine.layout(screen: screen, settings: settings { $0.sidebarSize = 0.9; $0.mainMargins = .all(10_000) })
-        #expect(l.sidebar?.width == 864)           // 50 % at most
-        #expect(abs(l.content.minX - 964) < 0.001)       // margins at most 100
+    @Test func thicknessAndMarginsAreClamped() {
+        let l = LayoutEngine.layout(screen: screen, settings: settings { $0.sidebarThickness = 900; $0.mainMargins = .all(10_000) })
+        #expect(l.sidebar?.width == 600)
+        #expect(abs(l.content.minX - 700) < 0.001)       // margins at most 100
+        #expect(LayoutEngine.layout(screen: screen, settings: settings { $0.sidebarThickness = 20 }).sidebar?.width == 100)
+        let small = CGRect(x: 0, y: 0, width: 1000, height: 700)
+        #expect(LayoutEngine.layout(screen: small, settings: settings { $0.sidebarThickness = 600 }).sidebar?.width == 500)   // half the screen
     }
 
     @Test func resizableWindowFillsContent() {

@@ -69,6 +69,8 @@ final class WindowManager {
     var isManual: Bool { store.settings.ordering == .manual }
     /// Polls for the mouse release while the user drags or resizes the active window.
     private var releaseWatch: Timer?
+    /// Runs while a setting is being changed with the mouse button down (see `settingsChanged`).
+    private var settingsRelease: Timer?
     /// The next check of each active window's frame after a correction.
     private var pendingChecks: [UInt32: DispatchWorkItem] = [:]
     /// The window the last click switch left (debug hook "prev").
@@ -795,6 +797,11 @@ final class WindowManager {
     /// arrives, and putting it away then would hide the window the user just opened.
     func relayout() {
         guard running, drag == nil else { return }
+        if settingsRelease != nil {
+            layout = LayoutEngine.layout(screen: ScreenGeometry.usableArea, display: ScreenGeometry.displayArea, settings: store.settings)
+            relayoutSidebar()
+            return
+        }
         placeActive()
         let activePIDs = activeIDs.compactMap { tracker.windows[$0]?.pid }
         let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
@@ -920,6 +927,29 @@ final class WindowManager {
         }
         pictureRefresh[id] = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
+    }
+
+    /// While a slider in Settings is dragged only the sidebar follows; the windows are placed at the
+    /// release. Moving the Settings window under the pointer would change the slider's value again.
+    func settingsChanged() {
+        if running, settingsRelease == nil, NSEvent.pressedMouseButtons & 1 != 0 {
+            // The button reads as released before the slider has handled its mouse-up, which would then
+            // be measured in the moved window. So: default mode only (a slider tracks the mouse in
+            // another one), and a step later.
+            var released = false
+            let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, NSEvent.pressedMouseButtons & 1 == 0 else { return }
+                    guard released else { released = true; return }
+                    self.settingsRelease?.invalidate()
+                    self.settingsRelease = nil
+                    self.relayout()
+                }
+            }
+            RunLoop.main.add(timer, forMode: .default)
+            settingsRelease = timer
+        }
+        relayout()
     }
 
     func relayoutSidebar(springSpeed: Double? = nil) {

@@ -25,8 +25,10 @@ public enum LayoutEngine {
             covered = Insets(top: max(0, screen.minY - display.minY), bottom: max(0, display.maxY - screen.maxY))
         }
         if s.sidebarPosition != .hidden {
-            let share = min(max(s.sidebarSize, Settings.sidebarSizeRange.lowerBound), Settings.sidebarSizeRange.upperBound)
-            let t = ((s.sidebarPosition.isVertical ? screen.width : screen.height) * share).rounded()
+            let range = Settings.sidebarThicknessRange
+            // Never more than half of a small screen.
+            let t = min(min(max(s.sidebarThickness, range.lowerBound), range.upperBound),
+                        (s.sidebarPosition.isVertical ? screen.width : screen.height) / 2).rounded()
             switch s.sidebarPosition {
             case .left:
                 sidebar = CGRect(x: screen.minX, y: screen.minY - covered.top, width: t, height: screen.height + covered.top + covered.bottom)

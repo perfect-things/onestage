@@ -24,7 +24,6 @@ public struct ManagedWindow: SortableWindow {
     /// Minimized and hidden windows are listed in the sidebar but not placed in the content area.
     public var isVisible: Bool { !isMinimized && !isAppHidden }
 
-    public var sortTitle: String { "\(appName) \(title)" }
     public var displayTitle: String { title.isEmpty ? appName : title }
 }
 

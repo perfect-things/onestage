@@ -3,7 +3,6 @@ import Foundation
 /// The minimum a window needs to be ordered in the sidebar.
 public protocol SortableWindow {
     var windowID: UInt32 { get }
-    var sortTitle: String { get }
     /// Larger is more recent; 0 if never activated.
     var lastActivated: UInt64 { get }
 }
@@ -15,11 +14,6 @@ public enum WindowSorting {
             // Most recent first; never-activated windows keep a stable order by ID after them.
             return windows.sorted { a, b in
                 a.lastActivated != b.lastActivated ? a.lastActivated > b.lastActivated : a.windowID < b.windowID
-            }
-        case .alphabetical:
-            return windows.sorted { a, b in
-                let r = a.sortTitle.localizedStandardCompare(b.sortTitle)
-                return r == .orderedSame ? a.windowID < b.windowID : r == .orderedAscending
             }
         case .stageManager, .manual:
             // The strip's own order; windows not in it yet (new ones) go first, newest first.

@@ -103,7 +103,7 @@ swift test                # unit tests (OneWindowCoreTests, Swift Testing)
 - `Settings/`: `Settings` (Codable, decoded per field so new keys never reset old ones),
   `SettingsStore` (UserDefaults), and the Settings window, laid out like Wicher's (pane
   sidebar + grouped column; `SettingsRows.swift` is copied from Wicher). Panes: General
-  (animations, menu bar icon), Sidebar (position, width as % of the screen, padding, gap between
+  (animations, menu bar icon), Sidebar (position, width in pixels, 100–600 in steps of 10, padding, gap between
   tiles, order, icons, badges), Main Window (keep maximised, margins), About. Number boxes with steppers are
   clamped to 0–100.
 - Keeping the sidebar's space free: macOS has no API to reserve screen space (`visibleFrame`
@@ -173,7 +173,9 @@ swift test                # unit tests (OneWindowCoreTests, Swift Testing)
   "Quit app if its last window is closed" (Sidebar, off by default) then quits the app. `WindowTracker.hasWindows` decides: AX
   sees only the current Space, so windows on others come from the window server (`SpacesPrivate`, as in Wicher); a closed
   window its app keeps alive is on no Space. In doubt the app keeps running.
-- Sidebar geometry: an edge strip (`sidebarSize` × screen), tiles inside `sidebarPadding`, with
+- While a setting is changed with the mouse down only the sidebar follows (`settingsChanged`); windows are placed at the release.
+  Moving the Settings window under the pointer made the width slider jump.
+- Sidebar geometry: an edge strip (`sidebarThickness`, 100–600 pt), tiles inside `sidebarPadding`, with
   `tileGap` only *between* tiles. The main window's four `mainMargins` are the only space around
   it; the margin on the sidebar's side is the gap to the sidebar.
   A left/right sidebar spans the display's full height, behind the menu bar and the Dock (its level

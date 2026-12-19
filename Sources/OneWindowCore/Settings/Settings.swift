@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// Edge insets in points, independent of AppKit/SwiftUI so the layout engine stays pure.
@@ -24,7 +25,7 @@ public enum WindowOrdering: String, Codable, CaseIterable, Sendable {
     /// Like Apple's Stage Manager: the window you leave takes the slot of the one you clicked,
     /// so no other tile moves; new windows go to the top.
     case stageManager
-    case recent, alphabetical
+    case recent
     /// The user's own order, made by dragging tiles (`ManualOrder`).
     case manual
 }
@@ -49,8 +50,8 @@ public struct Settings: Codable, Equatable, Sendable {
 
     // Sidebar
     public var sidebarPosition: SidebarPosition = .left
-    /// The sidebar's width (left/right) or height (top/bottom) as a fraction of the screen's.
-    public var sidebarSize: Double = 0.12
+    /// The sidebar's width (left/right) or height (top/bottom) in points.
+    public var sidebarThickness: Double = 200
     /// Space between the sidebar's edges and its tiles.
     public var sidebarPadding: Insets = .all(12)
     /// Space between neighbouring tiles (not around them).
@@ -79,8 +80,15 @@ public struct Settings: Codable, Equatable, Sendable {
     public init() {}
 
     /// Ranges the Settings UI offers; the layout engine clamps to them too.
-    public static let sidebarSizeRange: ClosedRange<Double> = 0.10...0.50
+    public static let sidebarThicknessRange: ClosedRange<Double> = 100...600
     public static let spacingRange: ClosedRange<Double> = 0...100
+
+    /// The sidebar's width used to be a share of the screen's.
+    private enum OldKeys: String, CodingKey { case sidebarSize }
+
+    static func thickness(share: Double, of length: Double) -> Double {
+        min(max((share * length / 10).rounded() * 10, sidebarThicknessRange.lowerBound), sidebarThicknessRange.upperBound)
+    }
 
     // Decode field by field so adding a setting never resets the user's other settings, and a
     // removed or renamed one is simply ignored.
@@ -90,7 +98,12 @@ public struct Settings: Codable, Equatable, Sendable {
         animationSpeed = (try? c.decode(AnimationSpeed.self, forKey: .animationSpeed)) ?? d.animationSpeed
         showMenuBarIcon = (try? c.decode(Bool.self, forKey: .showMenuBarIcon)) ?? d.showMenuBarIcon
         sidebarPosition = (try? c.decode(SidebarPosition.self, forKey: .sidebarPosition)) ?? d.sidebarPosition
-        sidebarSize = (try? c.decode(Double.self, forKey: .sidebarSize)) ?? d.sidebarSize
+        if let points = try? c.decode(Double.self, forKey: .sidebarThickness) {
+            sidebarThickness = points
+        } else if let share = try? decoder.container(keyedBy: OldKeys.self).decode(Double.self, forKey: .sidebarSize) {
+            let display = CGDisplayBounds(CGMainDisplayID())
+            sidebarThickness = Self.thickness(share: share, of: sidebarPosition.isVertical ? display.width : display.height)
+        }
         sidebarPadding = (try? c.decode(Insets.self, forKey: .sidebarPadding)) ?? d.sidebarPadding
         tileGap = (try? c.decode(Double.self, forKey: .tileGap)) ?? d.tileGap
         ordering = (try? c.decode(WindowOrdering.self, forKey: .ordering)) ?? d.ordering

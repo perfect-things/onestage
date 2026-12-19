@@ -31,7 +31,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         term.resume()
         sigterm = term
         store.onChange = { [weak self] settings in
-            self?.manager.relayout()
+            self?.manager.settingsChanged()
             self?.updateStatusItem(settings)
         }
         updateStatusItem(store.settings)

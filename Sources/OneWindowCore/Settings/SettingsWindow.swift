@@ -208,10 +208,9 @@ struct SidebarPane: View {
                 }
                 if s.sidebarPosition != .hidden {
                     ValueSlider(title: s.sidebarPosition.isVertical ? "Width" : "Height",
-                                subtitle: s.sidebarPosition.isVertical ? "Share of the screen's width." : "Share of the screen's height.",
-                                value: percent($store.settings.sidebarSize),
-                                range: Int(Settings.sidebarSizeRange.lowerBound * 100)...Int(Settings.sidebarSizeRange.upperBound * 100),
-                                unit: "%")
+                                value: points($store.settings.sidebarThickness),
+                                range: Int(Settings.sidebarThicknessRange.lowerBound)...Int(Settings.sidebarThicknessRange.upperBound),
+                                step: 10, unit: "px")
                 }
             }
 
@@ -230,7 +229,6 @@ struct SidebarPane: View {
                     GlassSegmentedControl(accessibilityLabel: "Window order", segments: [
                         .init(value: WindowOrdering.stageManager, title: "Stage Manager"),
                         .init(value: .recent, title: "Recent"),
-                        .init(value: .alphabetical, title: "Alphabetical"),
                         .init(value: .manual, title: "Manual"),
                     ], selection: $store.settings.ordering)
                 } label: {
@@ -369,9 +367,4 @@ struct InsetsField: View {
 /// A Double in points as a whole-number binding.
 @MainActor func points(_ value: Binding<Double>) -> Binding<Int> {
     Binding(get: { Int(value.wrappedValue.rounded()) }, set: { value.wrappedValue = Double($0) })
-}
-
-/// A 0–1 share as a whole-percent binding.
-@MainActor func percent(_ value: Binding<Double>) -> Binding<Int> {
-    Binding(get: { Int((value.wrappedValue * 100).rounded()) }, set: { value.wrappedValue = Double($0) / 100 })
 }
