@@ -520,7 +520,7 @@ final class WindowManager {
     /// frame moved or shrunk just enough to fit.
     private func targetFrame(for w: ManagedWindow) -> CGRect {
         let s = store.settings
-        layout = LayoutEngine.layout(screen: ScreenGeometry.usableArea, settings: s)
+        layout = LayoutEngine.layout(screen: ScreenGeometry.usableArea, display: ScreenGeometry.displayArea, settings: s)
         if !s.keepMainWindowMaximised, let known = w.knownFrame {
             return LayoutEngine.fit(known, into: layout.content, resizable: w.isResizable)
         }
@@ -530,7 +530,7 @@ final class WindowManager {
 
     /// Places the active window from its cached frame; no AX read on the hot path.
     private func placeActive() {
-        layout = LayoutEngine.layout(screen: ScreenGeometry.usableArea, settings: store.settings)
+        layout = LayoutEngine.layout(screen: ScreenGeometry.usableArea, display: ScreenGeometry.displayArea, settings: store.settings)
         guard let id = activeID, let w = tracker.windows[id] else { return }
         let target = targetFrame(for: w)
         if w.knownFrame.map({ !Self.nearlyEqual($0.integral, target) }) ?? true {
@@ -552,7 +552,8 @@ final class WindowManager {
                       isActive: w.windowID == activeID, note: nil)
         }
         let aspect = layout.content.height > 0 ? layout.content.width / layout.content.height : 1.6
-        sidebar.update(models, padding: s.sidebarPadding, gap: s.tileGap, aspect: aspect, springSpeed: springSpeed) { [thumbnails] id in thumbnails.cache[id]?.layerContents }
+        sidebar.update(models, padding: s.sidebarPadding, gap: s.tileGap, aspect: aspect, covered: layout.covered,
+                       springSpeed: springSpeed) { [thumbnails] id in thumbnails.cache[id]?.layerContents }
         // TODO: notification badges (reuse Wicher's DockBadges) when s.showBadges.
     }
 }

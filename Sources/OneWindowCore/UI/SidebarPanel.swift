@@ -37,7 +37,7 @@ final class SidebarPanel {
 
     init() {
         panel = SidebarNSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
-        panel.level = .floating
+        panel.level = .floating      // below the menu bar and the Dock, which cover the strip's ends
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
@@ -50,6 +50,8 @@ final class SidebarPanel {
         panel.ignoresMouseEvents = false
 
         scroll.drawsBackground = false
+        // `LayoutEngine` leaves the room at the ends itself; AppKit must not add its own for the notch.
+        scroll.automaticallyAdjustsContentInsets = false
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = false
         scroll.autohidesScrollers = true
@@ -81,15 +83,15 @@ final class SidebarPanel {
     /// Rebuilds the tiles. `aspect` is the content area's width/height, so tiles look like the windows.
     /// - Parameter springSpeed: when set, tiles that change place slide there on the switch
     ///   animation's spring (same constants as `SwitchAnimator`), so the eye can follow.
-    func update(_ models: [TileModel], padding: Insets, gap: Double, aspect: Double, springSpeed: Double? = nil,
-                contents: (UInt32) -> Any?) {
+    func update(_ models: [TileModel], padding: Insets, gap: Double, aspect: Double, covered: Insets = Insets(),
+                springSpeed: Double? = nil, contents: (UInt32) -> Any?) {
         let ids = models.map(\.windowID)
         for (id, view) in tiles where !ids.contains(id) { view.removeFromSuperview(); tiles[id] = nil }
         order = ids
         let size = scroll.contentSize
         let (frames, length) = LayoutEngine.tiles(count: models.count, sidebarSize: size, vertical: vertical,
                                                   padding: padding, gap: gap, aspect: aspect,
-                                                  labelHeight: TileView.labelHeight + 2)
+                                                  labelHeight: TileView.labelHeight + 2, covered: covered)
         document.frame = vertical ? NSRect(x: 0, y: 0, width: size.width, height: length)
                                   : NSRect(x: 0, y: 0, width: length, height: size.height)
         destinations = Dictionary(uniqueKeysWithValues: zip(models.map(\.windowID), frames))
@@ -161,6 +163,9 @@ private final class SidebarNSPanel: NSPanel {
     /// The tile under a point in window coordinates.
     var tileAt: ((NSPoint) -> TileView?)?
     var onEmptyPress: (() -> Void)?
+
+    /// The strip reaches behind the menu bar; AppKit would push it below.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 
     override func sendEvent(_ event: NSEvent) {
         // Hit-test against where tiles are going, not their views: a sliding tile's view still

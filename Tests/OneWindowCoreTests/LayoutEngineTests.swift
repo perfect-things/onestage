@@ -36,6 +36,36 @@ import Testing
         #expect(b.content.maxY == 1009)
     }
 
+    @Test func sideSidebarSpansTheDisplayBehindMenuBarAndDock() {
+        let display = CGRect(x: 0, y: 0, width: 1728, height: 1190)
+        for position in [SidebarPosition.left, .right] {
+            let l = LayoutEngine.layout(screen: screen, display: display, settings: settings { $0.sidebarPosition = position })
+            #expect(l.sidebar?.minY == 0 && l.sidebar?.maxY == 1190)
+            #expect(l.covered == Insets(top: 33, bottom: 73))
+            #expect(l.content.minY == 33 && l.content.maxY == 1117)   // the main window stays between them
+        }
+        for position in [SidebarPosition.top, .bottom, .hidden] {
+            let s = settings { $0.sidebarPosition = position }
+            #expect(LayoutEngine.layout(screen: screen, display: display, settings: s) == LayoutEngine.layout(screen: screen, settings: s))
+        }
+    }
+
+    @Test func endTilesScrollClearOfTheMenuBarAndDock() {
+        func tiles(_ count: Int, height: Double, covered: Insets) -> (frames: [CGRect], length: Double) {
+            LayoutEngine.tiles(count: count, sidebarSize: CGSize(width: 180, height: height), vertical: true,
+                               padding: .all(10), gap: 10, aspect: 1.6, covered: covered)
+        }
+        let covered = Insets(top: 33, bottom: 120)      // a Dock taller than any padding
+        // Overflowing: at either end of the scroll, the end tile is clear.
+        let many = tiles(20, height: 1153, covered: covered)
+        #expect(many.frames[0].minY == 43)
+        #expect(many.length - many.frames[19].maxY == 130)
+        // Fitting: tiles stay centred between the menu bar and the Dock, and nothing scrolls.
+        let few = tiles(2, height: 1153, covered: covered)
+        #expect(few.frames == tiles(2, height: 1000, covered: Insets()).frames.map { $0.offsetBy(dx: 0, dy: 33) })
+        #expect(few.length == 1153)
+    }
+
     @Test func hiddenSidebarUsesMarginsOnly() {
         let l = LayoutEngine.layout(screen: screen, settings: settings { $0.sidebarPosition = .hidden; $0.mainMargins = .all(20) })
         #expect(l.sidebar == nil)

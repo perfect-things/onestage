@@ -119,6 +119,9 @@ swift test                # unit tests (OneWindowCoreTests, Swift Testing)
 - Sidebar geometry: an edge strip (`sidebarSize` × screen), tiles inside `sidebarPadding`, with
   `tileGap` only *between* tiles. The main window's four `mainMargins` are the only space around
   it; the margin on the sidebar's side is the gap to the sidebar.
+  A left/right sidebar spans the display's full height, behind the menu bar and the Dock (its level
+  is below theirs). `Layout.covered`, their heights, is kept free before the first and after the
+  last tile, so tiles scroll to the screen's edges but every one can be scrolled clear of both.
 
 Done since the scaffold: minimized and hidden windows and menu-bar apps' Settings windows are listed;
 OneWindow's own Settings is managed too.

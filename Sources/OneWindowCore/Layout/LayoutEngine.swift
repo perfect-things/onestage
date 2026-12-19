@@ -8,22 +8,31 @@ public struct Layout: Equatable, Sendable {
     public var sidebar: CGRect?
     /// The area the active window is placed in (the screen minus the sidebar, minus the margins).
     public var content: CGRect
+    /// How far the sidebar reaches behind the menu bar (top) and a Dock at the bottom: room kept
+    /// free at the strip's ends, so the first and last tiles can be scrolled clear of them.
+    public var covered = Insets()
 }
 
 public enum LayoutEngine {
     /// - Parameter screen: the usable screen area (menu bar and Dock excluded), top-left origin.
-    public static func layout(screen: CGRect, settings s: Settings) -> Layout {
+    /// - Parameter display: the whole display. A left or right sidebar spans its full height,
+    ///   behind the menu bar and the Dock; nil keeps the sidebar within the usable area.
+    public static func layout(screen: CGRect, display: CGRect? = nil, settings s: Settings) -> Layout {
         var rest = screen
         var sidebar: CGRect?
+        var covered = Insets()
+        if let display, s.sidebarPosition.isVertical {
+            covered = Insets(top: max(0, screen.minY - display.minY), bottom: max(0, display.maxY - screen.maxY))
+        }
         if s.sidebarPosition != .hidden {
             let share = min(max(s.sidebarSize, Settings.sidebarSizeRange.lowerBound), Settings.sidebarSizeRange.upperBound)
             let t = ((s.sidebarPosition.isVertical ? screen.width : screen.height) * share).rounded()
             switch s.sidebarPosition {
             case .left:
-                sidebar = CGRect(x: screen.minX, y: screen.minY, width: t, height: screen.height)
+                sidebar = CGRect(x: screen.minX, y: screen.minY - covered.top, width: t, height: screen.height + covered.top + covered.bottom)
                 rest = rest.insetBy(left: t)
             case .right:
-                sidebar = CGRect(x: screen.maxX - t, y: screen.minY, width: t, height: screen.height)
+                sidebar = CGRect(x: screen.maxX - t, y: screen.minY - covered.top, width: t, height: screen.height + covered.top + covered.bottom)
                 rest = rest.insetBy(right: t)
             case .top:
                 sidebar = CGRect(x: screen.minX, y: screen.minY, width: screen.width, height: t)
@@ -37,7 +46,7 @@ public enum LayoutEngine {
         }
         let m = s.mainMargins.clamped(to: Settings.spacingRange)
         let content = rest.insetBy(top: m.top, left: m.left, bottom: m.bottom, right: m.right).nonNegative
-        return Layout(sidebar: sidebar, content: content)
+        return Layout(sidebar: sidebar, content: content, covered: covered)
     }
 
     /// The frame for the active window inside `content`.
@@ -66,9 +75,11 @@ public enum LayoutEngine {
     /// Tiles sit inside `padding`, fill the cross axis, keep the content area's aspect ratio for
     /// their picture (plus `labelHeight` for the title line under it), are `gap` apart (gaps only
     /// between tiles), and are centred along the main axis when they all fit.
+    /// - Parameter covered: extra room outside the padding (see `Layout.covered`); not clamped
+    ///   like the padding, since the Dock can be taller.
     /// - Returns: the tile rects and the total scrollable length along the main axis.
     public static func tiles(count: Int, sidebarSize: CGSize, vertical: Bool, padding: Insets, gap: Double,
-                             aspect: Double, labelHeight: Double = 0) -> (frames: [CGRect], length: Double) {
+                             aspect: Double, labelHeight: Double = 0, covered: Insets = Insets()) -> (frames: [CGRect], length: Double) {
         guard count > 0, sidebarSize.width > 0, sidebarSize.height > 0 else { return ([], 0) }
         let p = padding.clamped(to: Settings.spacingRange)
         let gap = min(max(gap, Settings.spacingRange.lowerBound), Settings.spacingRange.upperBound)
@@ -82,7 +93,8 @@ public enum LayoutEngine {
             tileW = max(0, tileH - labelHeight) * aspect
         }
         let tileLen = vertical ? tileH : tileW
-        let leadPad = vertical ? p.top : p.left, trailPad = vertical ? p.bottom : p.right
+        let leadPad = vertical ? p.top + covered.top : p.left + covered.left
+        let trailPad = vertical ? p.bottom + covered.bottom : p.right + covered.right
         let available = (vertical ? sidebarSize.height : sidebarSize.width) - leadPad - trailPad
         let used = Double(count) * tileLen + Double(count - 1) * gap
         let lead = leadPad + max(0, (available - used) / 2)

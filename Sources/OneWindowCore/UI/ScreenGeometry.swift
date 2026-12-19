@@ -14,6 +14,9 @@ enum ScreenGeometry {
         return toAX(s.visibleFrame)
     }
 
+    /// The whole primary display (menu bar and Dock included), in AX coordinates.
+    static var displayArea: CGRect { primary.map { toAX($0.frame) } ?? .zero }
+
     static func toAX(_ r: NSRect) -> CGRect {
         CGRect(x: r.minX, y: primaryHeight - r.maxY, width: r.width, height: r.height)
     }
