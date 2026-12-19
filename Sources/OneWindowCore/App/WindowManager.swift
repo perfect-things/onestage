@@ -25,7 +25,11 @@ final class WindowManager {
     let sidebar = SidebarPanel()
     let animator = SwitchAnimator()
     /// The active window: the focused one, if a pair is active (see `activeIDs`).
-    var activeID: UInt32?
+    var activeID: UInt32? {
+        didSet { if let id = activeID, let w = tracker.windows[id] { activePID = w.pid } }
+    }
+    /// The app of the window that was active last; still known once that window is closed.
+    private var activePID: pid_t?
     /// The window groups, active or in the sidebar.
     var pairs = WindowPairs()
     /// Every window in the main area: one, or a pair.
@@ -484,28 +488,27 @@ final class WindowManager {
             }
         }
         let outgoing = outgoing.filter { !activeIDs.contains($0) }
-        if !outgoing.isEmpty || pairs.pair(of: id) != nil {
-            Task {
-                // Hiding the frontmost app hands focus to the next app in line (often Finder), so
-                // wait until the clicked window's app has really become frontmost.
-                if let targetPID { await waitUntilFrontmost(targetPID) }
-                guard running else { return }
-                guard drag == nil else { changedDuringDrag = true; return }
-                for out in outgoing where !activeIDs.contains(out) {
-                    if let w = tracker.windows[out] { putAway(w) }   // regardless of cached flags: hiding a hidden app is a no-op
-                }
-                // Unhiding an app shows all its windows, and a launching one may open several.
-                putAwaySiblings()
-                // If focus still slipped away, put it back on the active window.
-                if let a = activeID, let aw = tracker.windows[a], NSWorkspace.shared.frontmostApplication?.processIdentifier != aw.pid {
-                    aw.bringBack()
-                    perfLog.notice("re-asserted focus after put away")
-                }
-                perfLog.notice("outgoing put away after \((ContinuousClock.now - started).ms) ms")
-                // Its thumbnail: the window server captures hidden windows too, so this needn't
-                // run before the hide. Skipped when the sidebar-enter capture is recent.
-                for out in outgoing { await thumbnails.refresh(out, ifOlderThan: ThumbnailService.fresh) }
+        // Also with nothing to put away but the app's own other windows (the main area was empty).
+        Task {
+            // Hiding the frontmost app hands focus to the next app in line (often Finder), so
+            // wait until the clicked window's app has really become frontmost.
+            if let targetPID { await waitUntilFrontmost(targetPID) }
+            guard running else { return }
+            guard drag == nil else { changedDuringDrag = true; return }
+            for out in outgoing where !activeIDs.contains(out) {
+                if let w = tracker.windows[out] { putAway(w) }   // regardless of cached flags: hiding a hidden app is a no-op
             }
+            // Unhiding an app shows all its windows, and a launching one may open several.
+            putAwaySiblings()
+            // If focus still slipped away, put it back on the active window.
+            if let a = activeID, let aw = tracker.windows[a], NSWorkspace.shared.frontmostApplication?.processIdentifier != aw.pid {
+                aw.bringBack()
+                perfLog.notice("re-asserted focus after put away")
+            }
+            perfLog.notice("outgoing put away after \((ContinuousClock.now - started).ms) ms")
+            // Its thumbnail: the window server captures hidden windows too, so this needn't
+            // run before the hide. Skipped when the sidebar-enter capture is recent.
+            for out in outgoing { await thumbnails.refresh(out, ifOlderThan: ThumbnailService.fresh) }
         }
         // Refresh the new window's picture once it has settled.
         pendingActiveSnapshot?.cancel()
@@ -649,21 +652,49 @@ final class WindowManager {
             activate(opened.windowID)
             return
         }
-        // The user closed, minimized or hid the active window: follow focus if it landed on a
-        // managed window, else bring back the most recently used one (Stage Manager does the same).
-        if let id = activeID, tracker.windows[id]?.isVisible != true, Date().timeIntervalSince(shownAt) > 1.5 {
-            let gone = activeIDs
-            activeID = nil
-            if let focused = tracker.focusedWindowID(), !gone.contains(focused) {
-                beginSwitch(to: focused)
-                showPartner(of: focused)
-                finishSwitch(to: focused, outgoing: [], started: .now)
+        // The user closed, minimized or hid the active window, or quit its app.
+        if let id = activeID, tracker.windows[id]?.isVisible != true {
+            let wait = 1.6 - Date().timeIntervalSince(shownAt)
+            guard wait > 0 else { activeWindowGone(); return }
+            // Just shown: its app may list no windows for a moment, or still say it is hidden.
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+                if let self, running, activeID == id, tracker.windows[id]?.isVisible != true { windowsChanged() }
+            }
+        }
+        relayout()
+    }
+
+    /// The most recently used window takes over, or (by default) no window is active until the user
+    /// picks or opens one.
+    private func activeWindowGone() {
+        guard let id = activeID else { return }
+        let gone = activeIDs, closed = tracker.windows[id] == nil
+        let focused = tracker.focusedWindowID().flatMap { gone.contains($0) ? nil : tracker.windows[$0] }
+        activeID = nil
+        if store.settings.switchToRecentWindow {
+            if let next = focused?.windowID {
+                beginSwitch(to: next)
+                showPartner(of: next)
+                finishSwitch(to: next, outgoing: [], started: .now)
                 return
             }
             if let next = tracker.windows.values.filter({ !gone.contains($0.windowID) }).max(by: { $0.lastActivated < $1.lastActivated }) {
                 activate(next.windowID)
                 return
             }
+        } else if let focused, focused.isVisible, focused.pid == activePID {
+            self.focused(focused.windowID)   // the app went on to another of its own windows
+            return
+        }
+        // A click on the desktop brings it back, as after folding.
+        foldedID = closed ? nil : id
+        let front = NSWorkspace.shared.frontmostApplication
+        perfLog.notice("the active window is gone (\(closed ? "closed" : "minimized or hidden", privacy: .public)): main area empty, \(front?.localizedName ?? "no app", privacy: .public) in front")
+        // Its focus is left alone: the app stays in front, so ⌘N opens a new window. If it quit, macOS
+        // hands the focus to some other app, which isn't the user's choice.
+        if activePID.flatMap({ NSRunningApplication(processIdentifier: $0) })?.isTerminated ?? true {
+            clicked = (0, .now)
+            activateFinder()
         }
         relayout()
     }

@@ -81,6 +81,12 @@ swift test                # unit tests (OneWindowCoreTests, Swift Testing)
   the wallpaper (subrole `AXDesktop`), not a desktop or Dock icon) or on the sidebar's empty space
   folds the active window into its tile (`WindowManager.fold`). No window is active then, and
   Finder gets the focus. Another such click brings the folded window back (`foldedID`).
+- Closing, minimizing or hiding the active window leaves the main area empty (the user's call; `activeWindowGone`): no window is
+  active and the app stays frontmost, so ⌘N works. If its app quit, Finder gets the focus. A minimized or hidden one comes
+  back with a click on the desktop, like a folded one (`foldedID`). One of a pair: the other expands. The "Switch to the
+  most recent window" setting (Main Window, off by default) brings the most recent one forward instead.
+  `finishSwitch` always puts away the app's other windows, also when nothing was active before; one left visible would
+  come up on the next close.
 - `Windows/WindowTracker`: lists the windows `WindowFilter` accepts on the current Space:
   standard windows of every non-prohibited app (so menu-bar apps' Settings count), minimized
   ones, and windows of hidden apps (their subrole reads `AXDialog` while hidden, so a size floor

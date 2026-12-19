@@ -240,7 +240,13 @@ private final class ProbePanel: NSPanel {
         send(.mouseMoved, home)
         return
     }
-    if arg("--cmdtab") != nil {   // a real ⌘Tab instead of the mouse
+    if let code = arg("--cmdkey").flatMap(Int.init) {   // ⌘ with a key, e.g. 4 for ⌘H
+        for (key, down) in [(55, true), (code, true), (code, false), (55, false)] {
+            let e = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(key), keyDown: down)
+            e?.flags = key == 55 && !down ? [] : .maskCommand
+            e?.post(tap: .cghidEventTap); await ms(60)
+        }
+    } else if arg("--cmdtab") != nil {   // a real ⌘Tab instead of the mouse
         for (key, down) in [(55, true), (48, true), (48, false), (55, false)] {
             let e = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(key), keyDown: down)
             e?.flags = key == 55 && !down ? [] : .maskCommand
@@ -257,7 +263,7 @@ private final class ProbePanel: NSPanel {
                     send(.leftMouseDragged, CGPoint(x: p.x, y: p.y + Double(argInt("--slip", 0)))); await ms(30)
                 }
             }
-            await ms(60)
+            await ms(Double(argInt("--gap", 60)))
         }
     } else {
     send(.mouseMoved, pts[0]); await ms(150); send(.leftMouseDown, pts[0]); await ms(80)

@@ -66,6 +66,9 @@ public struct Settings: Codable, Equatable, Sendable {
     /// Off: it keeps its own frame and is only moved or shrunk into the main area when
     /// OneWindow places it (like eugene-tea/stage-manager); the user's own moves are left alone.
     public var keepMainWindowMaximised: Bool = true
+    /// When the active window is closed, minimized or hidden, the most recently used one takes its
+    /// place (as in Stage Manager). Off: the main area stays empty.
+    public var switchToRecentWindow: Bool = false
     /// Space between the two windows of a group.
     public var groupGap: Double = 8
 
@@ -92,6 +95,7 @@ public struct Settings: Codable, Equatable, Sendable {
         quitAppWithLastWindow = (try? c.decode(Bool.self, forKey: .quitAppWithLastWindow)) ?? d.quitAppWithLastWindow
         mainMargins = (try? c.decode(Insets.self, forKey: .mainMargins)) ?? d.mainMargins
         keepMainWindowMaximised = (try? c.decode(Bool.self, forKey: .keepMainWindowMaximised)) ?? d.keepMainWindowMaximised
+        switchToRecentWindow = (try? c.decode(Bool.self, forKey: .switchToRecentWindow)) ?? d.switchToRecentWindow
         groupGap = (try? c.decode(Double.self, forKey: .groupGap)) ?? d.groupGap
     }
 }

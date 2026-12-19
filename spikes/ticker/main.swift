@@ -71,5 +71,19 @@ if let i = args.firstIndex(of: "--badges") {   // Dock badges, one after the oth
     next()
     Timer.scheduledTimer(withTimeInterval: 8, repeats: true) { _ in next() }
 }
+let menu = NSMenu(), appMenu = NSMenu()   // ⌘H and ⌘N
+let appItem = NSMenuItem(); appItem.submenu = appMenu; menu.addItem(appItem)
+appMenu.addItem(withTitle: "Hide", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+final class Opener: NSObject {
+    @objc func open() {
+        let w = NSWindow(contentRect: NSRect(x: 200, y: 200, width: 640, height: 400), styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
+        w.title = "Ticker new"; w.isReleasedWhenClosed = false; w.delegate = closer
+        windows.append(w); w.makeKeyAndOrderFront(nil)
+    }
+}
+let opener = Opener()
+let newItem = NSMenuItem(title: "New", action: #selector(Opener.open), keyEquivalent: "n"); newItem.target = opener
+appMenu.addItem(newItem)
+app.mainMenu = menu
 app.activate()
 app.run()
