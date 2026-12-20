@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Live-thumbnail cost benchmark. Needs Screen Recording + control grants for OneWindowSpike.
+# Live-thumbnail cost benchmark. Needs Screen Recording + control grants for OneStageSpike.
 # Usage: spikes/bench.sh [captureFps] [size]
 set -uo pipefail
 cd "${0:A:h}"
@@ -14,7 +14,7 @@ sample() { # label pids...   -> avg CPU% per process over 4 x 3s samples (first 
         END {for (c in cpu) printf "%-28s %-16s cpu=%6.1f%%  mem=%s\n", L, c, cpu[c]/n[c], mem[c]}' | tee -a $OUT
 }
 
-pkill -x Ticker; pkill -x OneWindowSpike; sleep 1
+pkill -x Ticker; pkill -x OneStageSpike; sleep 1
 open -n build/Ticker.app --args --windows 20 --fps $TFPS; sleep 4
 WS=$(pgrep -x WindowServer); TK=$(pgrep -x Ticker)
 RP=$(pgrep -x replayd || true)
@@ -23,12 +23,12 @@ sample "baseline(no capture)" $WS $TK ${RP:+$RP}
 
 for N in 5 10 20; do
   L=$PWD/out/thumbs-n$N-fps$FPS.log; rm -f $L
-  open -n build/OneWindowSpike.app --args --mode thumbs --ticker --n $N --fps $FPS --size $SIZE --dur 30 --log $L
+  open -n build/OneStageSpike.app --args --mode thumbs --ticker --n $N --fps $FPS --size $SIZE --dur 30 --log $L
   sleep 8
-  SP=$(pgrep -x OneWindowSpike); RP=$(pgrep -x replayd || true)
+  SP=$(pgrep -x OneStageSpike); RP=$(pgrep -x replayd || true)
   sample "capture n=$N" $WS $TK $SP ${RP:+$RP}
   sleep 12; grep -E "t=30s|self:|started" $L | cut -c16- | tee -a $OUT
-  pkill -x OneWindowSpike; sleep 2
+  pkill -x OneStageSpike; sleep 2
 done
 pkill -x Ticker
 echo "written $OUT"

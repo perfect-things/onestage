@@ -63,7 +63,7 @@ Grouping uses a **plain drag** on a tile (decided 2026-12-19, after a first vers
 | Dragging the edge between the two windows | Snaps back to 50/50. An adjustable divider can follow |
 | Sidebar hidden | No way to make groups by dragging |
 | Top or bottom sidebar | Same; the split stays left/right |
-| OneWindow's own Settings window | Treated like any other window; not tried |
+| OneStage's own Settings window | Treated like any other window; not tried |
 | Restart | Groups are forgotten, like the sidebar order (window IDs don't survive) |
 | Pause and Quit | Both windows are restored, as single ones are now |
 
@@ -85,7 +85,7 @@ Reordering tiles by dragging inside the sidebar uses the same drag code ("Manual
 - A group's tile can be dragged as well: dropped in the main area it opens, as with a click. In the "Manual" order, dragging any tile inside the sidebar moves it.
 - The first version (commit `97d2a3d`) needed ⌥ at the press and switched on press without it. Dropped after trying both:
   the user's clicks are held for about 0.1 s, which is fast enough. Its side effect was that on a **title bar**, macOS uses ⌥-drag for its own tiling. Someone who holds ⌥
-  there by habit gets that, and OneWindow puts the window back about a second later. Tiles aren't affected.
+  there by habit gets that, and OneStage puts the window back about a second later. Tiles aren't affected.
 - `SidebarNSPanel.sendEvent` stays the only router (it must also handle dragged and released), so the fix for rapid clicks keeps working.
 - Dragging a window in the main area by its title bar needs no key.
 
@@ -143,5 +143,5 @@ Later: adjustable divider, three or more windows, remembering groups, our own �
 ## Still open
 
 - Tested in the running app with test windows only. Real apps' minimum widths are written to the log when one is dragged.
-- Not tried: top and bottom sidebars, "Keep maximised" off, OneWindow's Settings in a pair.
+- Not tried: top and bottom sidebars, "Keep maximised" off, OneStage's Settings in a pair.
 - A window dropped from the sidebar is drawn squeezed while it flies into its half.

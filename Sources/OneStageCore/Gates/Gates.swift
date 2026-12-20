@@ -2,7 +2,7 @@ import AppKit
 import ApplicationServices
 import CoreGraphics
 
-/// Stage Manager shrinks windows into its own strip and fights any window manager, so OneWindow
+/// Stage Manager shrinks windows into its own strip and fights any window manager, so OneStage
 /// doesn't run while it is on.
 enum StageManager {
     private static var domain: CFString { "com.apple.WindowManager" as CFString }
@@ -21,7 +21,7 @@ enum StageManager {
     // without restarting WindowManager — check (with the user's OK) before offering it.
 }
 
-/// The two grants OneWindow needs (macOS 27.3 model, see spikes/FINDINGS.md §1).
+/// The two grants OneStage needs (macOS 27.3 model, see spikes/FINDINGS.md §1).
 enum Permissions {
     /// Value of `kAXTrustedCheckOptionPrompt`, which Swift 6 imports as a mutable global.
     private static let promptKey = "AXTrustedCheckOptionPrompt"
@@ -66,7 +66,7 @@ enum Permissions {
     }
 }
 
-/// Which gate, if any, blocks OneWindow from running.
+/// Which gate, if any, blocks OneStage from running.
 enum GateState: Equatable {
     case stageManagerOn
     case needsPermissions(control: Bool, screen: Bool)

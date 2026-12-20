@@ -15,7 +15,7 @@
 
 set -euo pipefail
 
-NAME="${ONEWINDOW_SIGN_IDENTITY:-OneWindow Development}"
+NAME="${ONESTAGE_SIGN_IDENTITY:-OneStage Development}"
 KEYCHAIN="${KEYCHAIN:-$HOME/Library/Keychains/login.keychain-db}"
 
 if security find-certificate -c "$NAME" "$KEYCHAIN" >/dev/null 2>&1; then
@@ -43,7 +43,7 @@ CNF
   -config "$WORK/cert.cnf" -keyout "$WORK/key.pem" -out "$WORK/cert.pem" 2>/dev/null
 
 # A throwaway passphrase: `security import` rejects empty-password PKCS#12.
-PASS="onewindow-$$"
+PASS="onestage-$$"
 /usr/bin/openssl pkcs12 -export -inkey "$WORK/key.pem" -in "$WORK/cert.pem" \
   -name "$NAME" -out "$WORK/identity.p12" -passout "pass:$PASS"
 

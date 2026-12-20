@@ -11,7 +11,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var sigterm: DispatchSourceSignal?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Diagnostics: `open -n OneWindow.app --args --dump-windows /path/out.txt` lists the windows
+        // Diagnostics: `open -n OneStage.app --args --dump-windows /path/out.txt` lists the windows
         // the tracker would manage, then quits. Launched via `open` so the app's own grants apply.
         let args = CommandLine.arguments
         if let i = args.firstIndex(of: "--dump-windows"), i + 1 < args.count {
@@ -38,7 +38,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         gate.evaluate()
     }
 
-    /// Put back the windows OneWindow hid or minimized.
+    /// Put back the windows OneStage hid or minimized.
     func applicationWillTerminate(_ notification: Notification) {
         manager.stop()
     }
@@ -53,7 +53,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func updateStatusItem(_ settings: Settings) {
         if settings.showMenuBarIcon, statusItem == nil {
             let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-            item.button?.image = NSImage(systemSymbolName: "rectangle.leadinghalf.inset.filled", accessibilityDescription: "OneWindow")
+            item.button?.image = NSImage(systemSymbolName: "rectangle.leadinghalf.inset.filled", accessibilityDescription: "OneStage")
             statusItem = item
             rebuildMenu()
         } else if !settings.showMenuBarIcon, let item = statusItem {
@@ -71,7 +71,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         let appMenu = NSMenu()
         appMenu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Quit OneWindow", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: "Quit OneStage", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         submenu(appMenu)
 
         let fileMenu = NSMenu(title: "File")
@@ -100,7 +100,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
         menu.addItem(withTitle: manager.isRunning ? "Pause" : "Resume", action: #selector(togglePause), keyEquivalent: "").target = self
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Quit OneWindow", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        menu.addItem(withTitle: "Quit OneStage", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         statusItem?.menu = menu
     }
 
@@ -112,7 +112,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 }
 
-public enum OneWindowApp {
+public enum OneStageApp {
     @MainActor public static func run() {
         let app = NSApplication.shared
         let delegate = AppController()

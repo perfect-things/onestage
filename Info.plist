@@ -5,15 +5,15 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>OneWindow</string>
+	<string>OneStage</string>
 	<key>CFBundleExecutable</key>
-	<string>OneWindow</string>
+	<string>OneStage</string>
 	<key>CFBundleIdentifier</key>
-	<string>dev.onewindow.app</string>
+	<string>dev.onestage.app</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>OneWindow</string>
+	<string>OneStage</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -29,6 +29,6 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSScreenCaptureUsageDescription</key>
-	<string>OneWindow captures thumbnails of your windows for the sidebar.</string>
+	<string>OneStage captures thumbnails of your windows for the sidebar.</string>
 </dict>
 </plist>

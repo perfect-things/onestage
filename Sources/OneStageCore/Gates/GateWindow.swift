@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Shown at launch while something blocks OneWindow (Stage Manager on, permissions missing).
+/// Shown at launch while something blocks OneStage (Stage Manager on, permissions missing).
 /// Polls every 2 s while open; closes and calls `onReady` once nothing blocks.
 @MainActor
 final class GateController {
@@ -25,7 +25,7 @@ final class GateController {
             let w = NSWindow(contentViewController: host)
             w.styleMask = [.titled, .closable, .fullSizeContentView]
             w.titlebarAppearsTransparent = true
-            w.title = "OneWindow"
+            w.title = "OneStage"
             w.isReleasedWhenClosed = false
             w.center()
             window = w
@@ -80,7 +80,7 @@ struct GateView: View {
         VStack(alignment: .leading, spacing: 14) {
             Label("Stage Manager is on", systemImage: "rectangle.stack")
                 .font(.title2.bold())
-            Text("OneWindow replaces Stage Manager and can't run alongside it. Turn Stage Manager off in Desktop & Dock settings; OneWindow starts as soon as it's off.")
+            Text("OneStage replaces Stage Manager and can't run alongside it. Turn Stage Manager off in Desktop & Dock settings; OneStage starts as soon as it's off.")
                 .foregroundStyle(.secondary)
             HStack {
                 Button("Open Desktop & Dock Settings") { StageManager.openSettings() }
@@ -95,22 +95,22 @@ struct GateView: View {
 
     private func permissions(control: Bool, screen: Bool) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("OneWindow needs two permissions").font(.title2.bold())
+            Text("OneStage needs two permissions").font(.title2.bold())
             step(done: control, title: "Control other apps",
-                 detail: "To move and resize windows. In Privacy & Security › System & App Protection Override, add OneWindow and choose Bypass System Protections. macOS doesn't show a prompt for this one.") {
+                 detail: "To move and resize windows. In Privacy & Security › System & App Protection Override, add OneStage and choose Bypass System Protections. macOS doesn't show a prompt for this one.") {
                 Button("Open Privacy & Security") { Permissions.openPrivacySettings(); model.grantedControl = true }
             }
             step(done: screen, title: "Screen Recording",
                  detail: "To show window thumbnails in the sidebar. Nothing is recorded or stored.") {
                 Button("Allow…") { Permissions.requestScreenCapture() }
             }
-            Text("While OneWindow runs, macOS shows an indicator in the menu bar saying an app is controlling other apps.")
+            Text("While OneStage runs, macOS shows an indicator in the menu bar saying an app is controlling other apps.")
                 .font(.footnote).foregroundStyle(.secondary)
             HStack {
                 Button("Quit") { NSApp.terminate(nil) }.buttonStyle(.glass)
                 Spacer()
                 // macOS only reports new grants to a fresh process.
-                Button("Relaunch OneWindow") { Permissions.relaunch() }
+                Button("Relaunch OneStage") { Permissions.relaunch() }
                     .buttonStyle(.glassProminent)
             }
         }

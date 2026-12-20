@@ -1,6 +1,6 @@
 #!/bin/zsh
-# Builds OneWindowSpike.app and Ticker.app into spikes/build, ad-hoc signed.
-# Signs with the stable "OneWindow Development" identity (scripts/make-signing-identity.sh) so TCC grants survive rebuilds.
+# Builds OneStageSpike.app and Ticker.app into spikes/build, ad-hoc signed.
+# Signs with the stable "OneStage Development" identity (scripts/make-signing-identity.sh) so TCC grants survive rebuilds.
 set -euo pipefail
 cd "${0:A:h}"
 mkdir -p build
@@ -24,11 +24,11 @@ bundle() { # name exe bundleid srcdir uielement
   <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 EOF
-  local id="${ONEWINDOW_SIGN_IDENTITY:-OneWindow Development}"
+  local id="${ONESTAGE_SIGN_IDENTITY:-OneStage Development}"
   if security find-certificate -c "$id" >/dev/null 2>&1; then codesign --force --sign "$id" "$app"
   else echo "ad-hoc signing (run scripts/make-signing-identity.sh)"; codesign --force --sign - "$app"; fi
 }
 
-bundle OneWindowSpike OneWindowSpike com.onewindow.spike1 spike true
-bundle Ticker Ticker com.onewindow.ticker ticker false
+bundle OneStageSpike OneStageSpike com.onestage.spike1 spike true
+bundle Ticker Ticker com.onestage.ticker ticker false
 echo "built: $(ls build)"

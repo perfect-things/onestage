@@ -1,14 +1,14 @@
 import AppKit
 import ApplicationServices
 
-/// A window of another app (or one of OneWindow's own), on the current Space, shown in the sidebar.
+/// A window of another app (or one of OneStage's own), on the current Space, shown in the sidebar.
 public struct ManagedWindow: SortableWindow {
     public let windowID: UInt32
     public let pid: pid_t
     public let bundleID: String?
     public let appName: String
     public var title: String
-    /// How the window is driven: AX for other apps, AppKit for OneWindow's own windows (AX calls
+    /// How the window is driven: AX for other apps, AppKit for OneStage's own windows (AX calls
     /// into our own process from the main thread could deadlock; Wicher reads them from NSApp too).
     let handle: Handle
     /// False for fixed-size (tool) windows: they are centred instead of stretched.
@@ -27,7 +27,7 @@ public struct ManagedWindow: SortableWindow {
     public var displayTitle: String { title.isEmpty ? appName : title }
 }
 
-/// OneWindow's own windows that it put away with `orderOut` (instant, unlike minimizing, which
+/// OneStage's own windows that it put away with `orderOut` (instant, unlike minimizing, which
 /// animates to the Dock). They stay in the sidebar until the user closes them.
 @MainActor enum OwnWindows {
     static var putAway = Set<Int>()
@@ -36,7 +36,7 @@ public struct ManagedWindow: SortableWindow {
 extension ManagedWindow {
     enum Handle {
         case ax(AXUIElement)
-        /// One of OneWindow's own windows, by `NSWindow.windowNumber`.
+        /// One of OneStage's own windows, by `NSWindow.windowNumber`.
         case own(Int)
     }
 
@@ -145,7 +145,7 @@ extension ManagedWindow {
     ///
     /// Focus: since macOS 14 activation is cooperative. Only the *active* app may hand activation
     /// to another; a request from a background app (and AX `kAXFrontmostAttribute`) was measured
-    /// as never taking effect. A click on the sidebar doesn't activate OneWindow, so OneWindow
+    /// as never taking effect. A click on the sidebar doesn't activate OneStage, so OneStage
     /// first activates itself (instant, like Wicher) and then activates the target app.
     @MainActor func bringBack() {
         switch handle {
@@ -171,7 +171,7 @@ extension ManagedWindow {
     }
 }
 
-/// Makes OneWindow the active app at once. Only the deprecated `activate(ignoringOtherApps:)`
+/// Makes OneStage the active app at once. Only the deprecated `activate(ignoringOtherApps:)`
 /// does this from the background; `NSApp.activate()` is cooperative and was measured as a
 /// 0.5–1 s delay before the Settings window appeared. Same approach as Wicher.
 @MainActor enum SelfActivation {
@@ -431,14 +431,14 @@ final class WindowTracker {
         return result
     }
 
-    /// OneWindow's own titled windows (Settings), from NSApp: panels (the sidebar) excluded.
+    /// OneStage's own titled windows (Settings), from NSApp: panels (the sidebar) excluded.
     private func ownWindows() -> [UInt32: ManagedWindow] {
         var result: [UInt32: ManagedWindow] = [:]
         for win in NSApp.windows where !(win is NSPanel) && win.styleMask.contains(.titled) && win.windowNumber > 0
             && (win.isVisible || win.isMiniaturized || OwnWindows.putAway.contains(win.windowNumber)) {
             let wid = UInt32(win.windowNumber)   // > 0, checked above
             var w = windows[wid] ?? ManagedWindow(windowID: wid, pid: ownPID, bundleID: Bundle.main.bundleIdentifier,
-                                                  appName: "OneWindow", title: "", handle: .own(win.windowNumber),
+                                                  appName: "OneStage", title: "", handle: .own(win.windowNumber),
                                                   isResizable: true)
             w.title = win.title
             w.isResizable = win.styleMask.contains(.resizable)

@@ -555,7 +555,7 @@ private final class TileView: NSView {
         CATransaction.commit()
     }
 
-    /// `nil` (never captured, e.g. minimized before OneWindow started) shows the app icon instead.
+    /// `nil` (never captured, e.g. minimized before OneStage started) shows the app icon instead.
     func setThumbnail(_ id: UInt32, _ contents: Any?) {
         guard let p = pictures.first(where: { $0.windowID == id }) else { return }
         CATransaction.begin(); CATransaction.setDisableActions(true)

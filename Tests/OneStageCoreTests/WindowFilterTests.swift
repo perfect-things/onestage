@@ -1,6 +1,6 @@
 import CoreGraphics
 import Testing
-@testable import OneWindowCore
+@testable import OneStageCore
 
 @Suite struct WindowFilterTests {
     func c(subrole: String? = "AXStandardWindow", minimized: Bool = false, regular: Bool = true, hidden: Bool = false,

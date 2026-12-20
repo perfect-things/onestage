@@ -1,6 +1,6 @@
 import CoreGraphics
 import Testing
-@testable import OneWindowCore
+@testable import OneStageCore
 
 @Suite struct LayoutEngineTests {
     let screen = CGRect(x: 0, y: 33, width: 1728, height: 1084)

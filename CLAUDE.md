@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-OneWindow: a macOS window manager in the spirit of Stage Manager. One active window fills a
+OneStage: a macOS window manager in the spirit of Stage Manager. One active window fills a
 configurable content area; every other window is a tile in a glass sidebar. Spec: `specs.md`.
 Spike results and the decisions they led to: `spikes/FINDINGS.md`. Read its TL;DR and
 "Decisions" before changing how windows are hidden, captured or permissioned.
@@ -8,12 +8,12 @@ Spike results and the decisions they led to: `spikes/FINDINGS.md`. Read its TL;D
 ## Build & run
 
 ```sh
-scripts/build.sh          # swift build -c release + assemble + vtool SDK stamp + sign OneWindow.app
-open OneWindow.app        # or: just run
-swift test                # unit tests (OneWindowCoreTests, Swift Testing)
+scripts/build.sh          # swift build -c release + assemble + vtool SDK stamp + sign OneStage.app
+open OneStage.app        # or: just run
+swift test                # unit tests (OneStageCoreTests, Swift Testing)
 ```
 
-- Signing: `build.sh` signs with the self-signed "OneWindow Development" identity
+- Signing: `build.sh` signs with the self-signed "OneStage Development" identity
   (`scripts/make-signing-identity.sh`, once) so TCC grants survive rebuilds. Ad-hoc builds lose them.
 - `vtool -set-build-version` rewrites the SDK stamp: SwiftPM writes the deployment target there,
   and AppKit would then skip macOS 27 behaviour (Liquid Glass controls).
@@ -21,10 +21,10 @@ swift test                # unit tests (OneWindowCoreTests, Swift Testing)
   (`kAXTrustedCheckOptionTargetBundleIdentifier`) starts there.
 - `spikes/` is a standalone test harness (its own `build.sh`), not part of the package.
 
-## Architecture (`Sources/OneWindowCore`)
+## Architecture (`Sources/OneStageCore`)
 
 - `App/AppController`: menu-bar item, runs the launch gates, then starts `WindowManager`.
-- `Gates/`: Stage Manager must be off (OneWindow refuses to run otherwise). Permissions:
+- `Gates/`: Stage Manager must be off (OneStage refuses to run otherwise). Permissions:
   control of other apps (27.3 "System & App Protection Override", **no system prompt**: the
   user adds the app in Settings) and Screen Recording. New grants only reach a fresh process,
   so the gate offers a relaunch.
@@ -32,14 +32,14 @@ swift test                # unit tests (OneWindowCoreTests, Swift Testing)
   other managed window is put away: its app is hidden, or, if it belongs to the active window's
   app (macOS can't hide a single window), it is minimized; so are windows of menu-bar (accessory) apps, which macOS won't hide, and of apps
   showing a picture-in-picture video (`WindowFilter.isPictureInPicture`): browsers own that window, so hiding them would hide it. No backdrop, and nothing is stacked
-  behind the active window (the user's call). What OneWindow hid or minimized is restored on
+  behind the active window (the user's call). What OneStage hid or minimized is restored on
   Pause and on Quit. `SidebarPanel` floats above everything.
 - **Switching must feel instant** (the user's hard requirement; measured about 70 ms click to
   visible). The click path never waits: show, focus, place from the cached `knownFrame`, and
   update the sidebar synchronously. Snapshotting and putting away the outgoing window happen
   afterwards. Rules learned the hard way:
   - Activation is cooperative on macOS 14+. Only the *active* app can activate another, and
-    sidebar clicks don't activate OneWindow. So `bringBack` first activates OneWindow
+    sidebar clicks don't activate OneStage. So `bringBack` first activates OneStage
     (`activate(ignoringOtherApps:)`, like Wicher), then `activate(from: .current)` on the target.
     AX `kAXFrontmostAttribute` and a plain `activate()` from the background never took effect.
   - Hiding the frontmost app sends focus to the next app (Finder). Wait until the target is
@@ -71,10 +71,10 @@ swift test                # unit tests (OneWindowCoreTests, Swift Testing)
     left takes the clicked slot (`WindowSorting.swapIn`), so nothing else moves. While a tile
     slides, its view reports its *old* frame, so flights aim at `SidebarPanel.destinations`.
   - Judge animations by their look, not their logs. With
-    `defaults write dev.onewindow.app debugHooks -bool true`, post the distributed notification
-    `dev.onewindow.debug.switch` with object `"N"` (the N-th tile) or `"prev"` (the window the last switch left; the sandboxed shell can't post it) or `"N|/dir"` (also saves
+    `defaults write dev.onestage.app debugHooks -bool true`, post the distributed notification
+    `dev.onestage.debug.switch` with object `"N"` (the N-th tile) or `"prev"` (the window the last switch left; the sandboxed shell can't post it) or `"N|/dir"` (also saves
     full-display screenshots during the switch into /dir).
-  - Timings: `log stream --predicate 'subsystem == "dev.onewindow"'`.
+  - Timings: `log stream --predicate 'subsystem == "dev.onestage"'`.
 - Folding (like Stage Manager's click on the wallpaper): a click on the bare desktop (a global
   mouse-down monitor; `DesktopHit` checks the topmost window under the point is Finder's
   desktop, skipping the Dock's transparent full-screen window, and AX says the element there is
@@ -90,8 +90,8 @@ swift test                # unit tests (OneWindowCoreTests, Swift Testing)
 - `Windows/WindowTracker`: lists the windows `WindowFilter` accepts on the current Space:
   standard windows of every non-prohibited app (so menu-bar apps' Settings count), minimized
   ones, and windows of hidden apps (their subrole reads `AXDialog` while hidden, so a size floor
-  is used instead). OneWindow's own windows come from `NSApp.windows` and are driven with AppKit,
-  not AX. Debug with `open -n OneWindow.app --args --dump-windows /tmp/w.txt`, which lists
+  is used instead). OneStage's own windows come from `NSApp.windows` and are driven with AppKit,
+  not AX. Debug with `open -n OneStage.app --args --dump-windows /tmp/w.txt`, which lists
   accepted and skipped windows and then quits. Windows are keyed by `CGWindowID` via the
   private `_AXUIElementGetWindow` (same as Wicher), with a frame-match fallback.
 - `Capture/ThumbnailService`: takes a still before a window is put away and about 0.6 s after
@@ -113,7 +113,7 @@ swift test                # unit tests (OneWindowCoreTests, Swift Testing)
   zoom, tiling and app-initiated moves. Electron apps apply a resize asynchronously and can undo
   the correction, so it is re-checked after 0.2, 0.3, 0.4, 0.5 and 0.6 s and redone until it holds;
   notifications during that run are left to the checks. Frames within 2 pt count as placed
-  (Finder settles at 1009 of 1010). OneWindow's own windows report moves and resizes through AppKit
+  (Finder settles at 1009 of 1010). OneStage's own windows report moves and resizes through AppKit
   (`didMove`/`didResize`), not AX.
 - A launching app refuses AX observer registration (`cannotComplete`) until it is ready. The failed
   observer is dropped and retried every 0.3 s (up to ~12 s); keeping it left the app unwatched for
@@ -125,7 +125,7 @@ swift test                # unit tests (OneWindowCoreTests, Swift Testing)
   counts when its focused window is managed and is the topmost layer-0 window on screen.
   This is the "Keep maximised" setting (Main Window, on by default). Off, it works like
   eugene-tea/stage-manager: the window keeps its own frame (`knownFrame` follows the user's moves)
-  and is only moved or shrunk into the main area when OneWindow places it (`LayoutEngine.fit`).
+  and is only moved or shrunk into the main area when OneStage places it (`LayoutEngine.fit`).
 - Window groups (`docs/window-groups.md`): two windows side by side, one sidebar tile. `WindowPairs` is the
   pure model; a pair's tile goes by its left window's ID, so `stripOrder` stays a list of window IDs.
   `activeID` is the focused window, `activeIDs` everything in the main area: use the latter to decide what to put away.
@@ -152,7 +152,7 @@ swift test                # unit tests (OneWindowCoreTests, Swift Testing)
     at its old position meanwhile. Resize only inside `AX.unanimated` (`AX.setFrame` does), which turns it off for the call.
   - Un-minimizing a same-app partner takes the focus a moment later: `keepFocus` gives it back.
   - To drive it: `spikes` mode `drag` (`--path`, `--option`, `--clicks`, `--slip`, `--cmdtab`, `--shots`) with Ticker windows.
-    It clicks whatever is on screen, so check that OneWindow is running first.
+    It clicks whatever is on screen, so check that OneStage is running first.
 - "Manual" order (`Windows/ManualOrder`, pure and tested): the user's own order, kept apart from `stripOrder` and saved in
   UserDefaults (`manualOrder.v1`). Every window has a place, the active ones too, so switching never changes the order. An
   app keeps one place after its last window is gone, since window IDs don't survive a relaunch. A pair's windows are
@@ -186,7 +186,7 @@ swift test                # unit tests (OneWindowCoreTests, Swift Testing)
   last tile, so tiles scroll to the screen's edges but every one can be scrolled clear of both.
 
 Done since the scaffold: minimized and hidden windows and menu-bar apps' Settings windows are listed;
-OneWindow's own Settings is managed too.
+OneStage's own Settings is managed too.
 
 Not done yet (TODOs in code): other Spaces, a "turn Stage Manager off for me" button (unverified whether
 writing the pref takes effect), multiple displays.

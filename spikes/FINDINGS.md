@@ -1,4 +1,4 @@
-# OneWindow – spike findings (2026-12-18)
+# OneStage – spike findings (2026-12-18)
 
 Measured on an M4 Pro (14 cores), macOS 27.3 (26C62), Xcode 27.3 / Swift 6.4, one 1728×1117 display, Stage Manager off.
 
@@ -18,7 +18,7 @@ Raw logs are in `spikes/out/`.
   - A one-shot snapshot of a covered window always succeeds, but the content is frozen. Safari video comes back black.
   - Off-screen "parking" (leaving a 1 px sliver visible) kept windows live. It was measured, then **rejected as a hack**.
 - **Live thumbnails, as an option, are affordable but not free.** Cost depends on captured windows × capture fps, not on content changes.
-- **Permissions on 27.3:** no automatic prompt appeared for control. Onboarding must send the user to System Settings and relaunch after the grant. A menu-bar indicator stays visible the whole time OneWindow runs.
+- **Permissions on 27.3:** no automatic prompt appeared for control. Onboarding must send the user to System Settings and relaunch after the grant. A menu-bar indicator stays visible the whole time OneStage runs.
 - **Spaces:** only windows on the current Space can be controlled or captured. Fullscreen windows can be brought back with `AXFullScreen = false`.
 - **Stack:** Swift. AppKit and Core Animation handle panels, window control and thumbnails; SwiftUI with Liquid Glass handles Settings. Rust buys nothing here.
 
@@ -40,7 +40,7 @@ What happened in practice, with a fresh bundle ID, so no grandfathered grant:
 | `CGRequestScreenCaptureAccess()` | dialog appeared |
 | Grant noticed by the running process | **no**: polled for about 2 min with no change. Correct only after relaunch |
 | Ad-hoc rebuild | Screen Recording grant lost (TCC pins the cdhash) |
-| Self-signed "OneWindow Development" identity (`scripts/make-signing-identity.sh`, copied from Wicher) | grants survive rebuilds |
+| Self-signed "OneStage Development" identity (`scripts/make-signing-identity.sh`, copied from Wicher) | grants survive rebuilds |
 
 **Not tested:** a Developer ID-signed, notarized build. Prompt behaviour may differ there, so test it before shipping.
 
@@ -70,14 +70,14 @@ When a window is moved off-screen through AX, AppKit clamps it: x can go to the 
 
 **Parking: measured, then rejected.** Parking windows at the screen edge with a 1 px sliver keeps them live, but the user rejected it as a hack. **Adopted (revised):** inactive windows are hidden (their app) or minimized (same app as the active window). The interim "covered behind the active window, with a backdrop below fixed-size windows" model was built and then rejected.
 
-**Not tested:** Dock clicks and ⌘Tab. ⌘Tab brings forward **all** of an app's windows, so OneWindow must notice activations and restore the stacking order.
+**Not tested:** Dock clicks and ⌘Tab. ⌘Tab brings forward **all** of an app's windows, so OneStage must notice activations and restore the stacking order.
 
 ## 3. Live thumbnail cost
 ScreenCaptureKit, one `SCStream` per window, 240 px, `queueDepth 3`, IOSurface put straight into `CALayer.contents` (no CGImage). The 20 Ticker windows were cascaded, so each was partly visible and live. CPU is % of one core, averaged over 12 s with `top`. **WindowServer is counted** because most of the cost lands there.
 
 The WindowServer baseline varied from 15% to 30% between runs. Treat differences under about ±7% as noise, which covers the "≈ +0%" cells.
 
-Extra WindowServer CPU on top of the no-capture baseline, plus OneWindow's own CPU:
+Extra WindowServer CPU on top of the no-capture baseline, plus OneStage's own CPU:
 
 | Captured windows | 2 fps | 10 fps | 30 fps |
 |---|---|---|---|
@@ -87,10 +87,10 @@ Extra WindowServer CPU on top of the no-capture baseline, plus OneWindow's own C
 
 Memory:
 - WindowServer grew from about 1195 MB to 1259 MB at 20 × 10 fps, and to 1303 MB at 20 × 30 fps. That is **about 3–5 MB per stream**.
-- OneWindow's own memory: 12–13 MB (`top`, current) and 31–33 MB peak (`getrusage` maxrss), whatever the window count.
+- OneStage's own memory: 12–13 MB (`top`, current) and 31–33 MB peak (`getrusage` maxrss), whatever the window count.
 
 Other measurements:
-- **Static content costs the same.** With content changing at 1 fps, a 10 fps capture of 20 windows still delivered 10 fps and cost +44% WindowServer / 7.5% OneWindow. Visible windows get duplicate frames.
+- **Static content costs the same.** With content changing at 1 fps, a 10 fps capture of 20 windows still delivered 10 fps and cost +44% WindowServer / 7.5% OneStage. Visible windows get duplicate frames.
 - A covered or stale window delivers almost no frames, so it costs little, but it also shows nothing new.
 - Starting a stream takes about 50 ms. One-shot `SCScreenshotManager` captures take 13–28 ms per window.
 
@@ -107,7 +107,7 @@ Recommendations:
 - Moving windows between Spaces needs private SkyLight calls. They are widely reported as unreliable on recent macOS. That report is secondhand and untested here, and I don't recommend relying on them.
 - **Fullscreen:** setting `AXFullScreen = false` on a held AX element brings the window back to its normal desktop. It can then be moved and resized (verified with Ticker). One that started fullscreen on another Space is invisible to AX until the user visits it.
 - **v1 proposal:** manage windows on the current Space. Show windows from other Spaces with the app icon and the last cached thumbnail; clicking one activates the app, which makes macOS switch Space. Alternatively, hide them, which is a decision for you.
-- **Stage Manager** was on here. It shrinks windows into its strip (SCK then reports 97×112 frames) and fights any window manager. OneWindow must detect `com.apple.WindowManager GloballyEnabled` and ask the user to turn it off.
+- **Stage Manager** was on here. It shrinks windows into its strip (SCK then reports 97×112 frames) and fights any window manager. OneStage must detect `com.apple.WindowManager GloballyEnabled` and ask the user to turn it off.
 
 ## 5. Swift vs Rust
 All the heavy lifting is in Apple frameworks: AX (C API), ScreenCaptureKit, Core Animation, and Liquid Glass (SwiftUI/AppKit only). Measured cost sits in WindowServer, not in our process: about 0.35% CPU per 10 fps stream. Rust would mean FFI bindings for every one of those frameworks and give no measurable speedup, and Liquid Glass Settings would still need Swift. → **Swift 6, AppKit for panels and window control, Core Animation for thumbnails, SwiftUI for Settings.**
@@ -118,7 +118,7 @@ Self-signed dev identity (done), window enumeration and filtering, Space members
 ## Decisions (2026-12-18, after review)
 1. Windows from other Spaces: wanted. Drop from the MVP if costly. Wicher already detects them, so this is integration work, not research.
 2. Thumbnails: the default mode keeps the last captured thumbnail and refreshes it once on hover. Live Low and Smooth fps modes are available in Settings.
-3. If Stage Manager is on, OneWindow doesn't run. It tells the user, then waits for Stage Manager to be turned off, offers to turn it off, or quits.
+3. If Stage Manager is on, OneStage doesn't run. It tells the user, then waits for Stage Manager to be turned off, offers to turn it off, or quits.
 4. **No off-screen parking.** Revised later: no covering either. Inactive windows are hidden or minimized.
 
 ### Follow-up checks for these decisions
@@ -144,12 +144,12 @@ What this means:
 4. ~~Parking strip~~: rejected. Stale inactive windows are acceptable.
 
 ## Prior art: eugene-tea/stage-manager (Rust, MIT), reviewed 2026-12-18
-A Stage Manager replacement of about 188k lines. Its docs (`docs/ARCHITECTURE.md`, `STRATEGIES.md`, `MODES.md`) record many measurements. What matters for OneWindow:
+A Stage Manager replacement of about 188k lines. Its docs (`docs/ARCHITECTURE.md`, `STRATEGIES.md`, `MODES.md`) record many measurements. What matters for OneStage:
 
 - **How it hides windows:** never by hiding apps. Its default engine parks windows in a screen corner, behind a patch drawn from the desktop (the parking approach we rejected). Its "Spaces" engine (opt-in) creates a private window-server Space per stage with `SLSSpaceCreate`, then moves windows in and out with the bridged `SLSSpaceAddWindowsAndRemoveFromSpaces` operation. That takes about 2 ms a window, asks the app nothing, hides one window at a time, and plays no Dock animation. The Space belongs to their process, so after a crash the windows reappear by themselves. It is undocumented SkyLight API, checked at launch and by health checks, with a fallback to the corner engine.
 - **How hover refresh works:** "Card thumbnails are taken at events, no timer": when a window lands on a card, when the strip comes into view, and when the pointer reaches a card. Before a switch, they capture each outgoing window whose picture is older than 2 s, waiting 160 ms at most. Pointer movement towards the Dock, or a hotkey's modifiers, also trigger pre-captures.
 - **Capture:** they use the window server's private `SLSHWCaptureWindowList(cid, &wid, 1, (1<<8)|(1<<11))` first, about 12–20 ms a window, off the main thread and one window per call. ScreenCaptureKit is only the fallback, used when the symbol is missing or the result is blank (three blanks rest the route for 30 min).
-- **Speed:** they measure about 850 ms from a card click until the windows land, including their animation. OneWindow's ~70 ms to visible is faster.
+- **Speed:** they measure about 850 ms from a card click until the windows land, including their animation. OneStage's ~70 ms to visible is faster.
 - **Same quirk found independently:** while an app is hidden, AX can report its windows as `AXDialog`. They never hide Finder, because it owns the Desktop.
 
 ### Our check: window-server capture of hidden and minimized windows (`hwcap` mode)
@@ -159,10 +159,10 @@ A Stage Manager replacement of about 188k lines. Its docs (`docs/ARCHITECTURE.md
 | Safari canvas page | fresh | frozen last frame (real content) | frozen last frame |
 | Safari video | fresh | black (mean 6) | black |
 
-`CGWindowListCreateImage` returns nothing for hidden or minimized windows. ScreenCaptureKit fails on them outright (`-3811`). So `SLSHWCaptureWindowList` is what makes hover refresh possible with OneWindow's hide/minimize model: fresh content for apps that keep drawing, the last frame for apps that throttle, and black for video (rejected by `FrameCheck`, so the cached still is kept).
+`CGWindowListCreateImage` returns nothing for hidden or minimized windows. ScreenCaptureKit fails on them outright (`-3811`). So `SLSHWCaptureWindowList` is what makes hover refresh possible with OneStage's hide/minimize model: fresh content for apps that keep drawing, the last frame for apps that throttle, and black for video (rejected by `FrameCheck`, so the cached still is kept).
 
 ## Window groups (`groups` mode, 2026-12-19)
-Two Ticker processes at floating level, so the running OneWindow ignored them. Synthetic mouse events. Test apps only: real apps resize more slowly. Plan: `docs/window-groups.md`.
+Two Ticker processes at floating level, so the running OneStage ignored them. Synthetic mouse events. Test apps only: real apps resize more slowly. Plan: `docs/window-groups.md`.
 
 | Check | Result |
 |---|---|

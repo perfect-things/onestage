@@ -1,6 +1,6 @@
-// OneWindow spike: permissions, window enumeration, live thumbnails, hide-method test.
+// OneStage spike: permissions, window enumeration, live thumbnails, hide-method test.
 // Launch with `open` (not directly) so TCC attributes permissions to this bundle:
-//   open -n OneWindowSpike.app --args --mode perm --log /abs/path/log.txt
+//   open -n OneStageSpike.app --args --mode perm --log /abs/path/log.txt
 // Modes: perm | permprompt | list | thumbs | hidetest
 import AppKit
 import ApplicationServices
@@ -12,9 +12,9 @@ import ImageIO
 let args = CommandLine.arguments
 func arg(_ k: String) -> String? { args.firstIndex(of: k).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
 func argInt(_ k: String, _ d: Int) -> Int { arg(k).flatMap(Int.init) ?? d }
-let logPath = arg("--log") ?? "/tmp/onewindow-spike.log"
+let logPath = arg("--log") ?? "/tmp/onestage-spike.log"
 let mode = arg("--mode") ?? "perm"
-let tickerBundle = "com.onewindow.ticker"
+let tickerBundle = "com.onestage.ticker"
 
 let logLock = NSLock()
 func log(_ s: String) {
@@ -294,7 +294,7 @@ func modeHideTest() async throws {
 }
 
 // MARK: - main
-log("=== OneWindowSpike mode=\(mode) pid=\(getpid()) bundle=\(Bundle.main.bundleIdentifier ?? "nil") macOS=\(ProcessInfo.processInfo.operatingSystemVersionString)")
+log("=== OneStageSpike mode=\(mode) pid=\(getpid()) bundle=\(Bundle.main.bundleIdentifier ?? "nil") macOS=\(ProcessInfo.processInfo.operatingSystemVersionString)")
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 
@@ -524,7 +524,7 @@ Task {
             }
         case "save":
             // Save a PNG of the main display, or of one window: --bundle <id> [--title substr] --out <path>
-            let out = arg("--out") ?? "/tmp/onewindow-shot.png"
+            let out = arg("--out") ?? "/tmp/onestage-shot.png"
             let c = try await shareable()
             let filter: SCContentFilter
             let cfg = SCStreamConfiguration()

@@ -69,7 +69,7 @@ public struct Settings: Codable, Equatable, Sendable {
     public var mainMargins: Insets = .all(8)
     /// On: the active window fills the main area and is put back after every move or resize.
     /// Off: it keeps its own frame and is only moved or shrunk into the main area when
-    /// OneWindow places it (like eugene-tea/stage-manager); the user's own moves are left alone.
+    /// OneStage places it (like eugene-tea/stage-manager); the user's own moves are left alone.
     public var keepMainWindowMaximised: Bool = true
     /// When the active window is closed, minimized or hidden, the most recently used one takes its
     /// place (as in Stage Manager). Off: the main area stays empty.

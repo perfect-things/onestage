@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import OneWindowCore
+@testable import OneStageCore
 
 @Suite struct ManualOrderTests {
     private func order(_ windows: [(UInt32, String)]) -> ManualOrder {

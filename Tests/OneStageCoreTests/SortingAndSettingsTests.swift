@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 import Testing
-@testable import OneWindowCore
+@testable import OneStageCore
 
 struct W: SortableWindow {
     let windowID: UInt32
@@ -114,7 +114,7 @@ struct W: SortableWindow {
     }
 
     @MainActor @Test func storePersists() {
-        let defaults = UserDefaults(suiteName: "onewindow.tests.\(UUID())")!
+        let defaults = UserDefaults(suiteName: "onestage.tests.\(UUID())")!
         let store = SettingsStore(defaults: defaults)
         store.settings.tileGap = 42
         #expect(SettingsStore(defaults: defaults).settings.tileGap == 42)

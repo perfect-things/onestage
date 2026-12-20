@@ -50,7 +50,7 @@ for i in 0..<count {
     let v = TickView(frame: w.contentLayoutRect, label: "Ticker \(i + 1)")
     v.autoresizingMask = [.width, .height]
     w.contentView = v
-    if arg("--floating", 0) == 1 { w.level = .floating }   // OneWindow ignores windows above layer 0
+    if arg("--floating", 0) == 1 { w.level = .floating }   // OneStage ignores windows above layer 0
     if arg("--minw", 0) > 0 { w.contentMinSize = NSSize(width: arg("--minw", 0), height: 200) }
     w.makeKeyAndOrderFront(nil)
     windows.append(w); views.append(v)

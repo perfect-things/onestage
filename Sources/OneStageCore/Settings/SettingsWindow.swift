@@ -90,7 +90,7 @@ final class SettingsWindow {
         win.isReleasedWhenClosed = false
         win.animationBehavior = .none   // switching to it must be instant
         win.center()
-        win.setFrameAutosaveName("OneWindowSettings")
+        win.setFrameAutosaveName("OneStageSettings")
         win.autorecalculatesKeyViewLoop = true
         win.title = model.pane.title
         model.onPaneChange = { [weak win] pane in win?.title = pane.title }
@@ -181,7 +181,7 @@ struct GeneralPane: View {
                     SettingLabel("Animations", hint: "How windows move between the sidebar and the main area when you switch.")
                 }
                 SettingToggle("Show menu bar icon",
-                              hint: "When it is hidden, open OneWindow again (from Finder or Spotlight) to get back to Settings.",
+                              hint: "When it is hidden, open OneStage again (from Finder or Spotlight) to get back to Settings.",
                               isOn: $store.settings.showMenuBarIcon)
             }
         }
@@ -283,7 +283,7 @@ struct AboutPane: View {
                 .foregroundStyle(Color.accentColor)
                 .frame(width: 128, height: 128)
                 .accessibilityHidden(true)
-            Text("OneWindow")
+            Text("OneStage")
                 .font(.system(size: 26, weight: .semibold))
             Text(model.version)
                 .foregroundStyle(.secondary)
@@ -303,7 +303,7 @@ struct AboutPane: View {
     }
 
     /// Placeholder: the repository isn't created yet.
-    static let repository = URL(string: "https://github.com/perfect-things/onewindow")!
+    static let repository = URL(string: "https://github.com/perfect-things/onestage")!
 
     /// The GitHub mark (Octicons `mark-github`, MIT) as a template image, as in Wicher.
     static let githubMark: NSImage = {

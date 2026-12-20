@@ -1,5 +1,5 @@
 // Spike for window groups: two windows side by side, shown, hidden and dragged together.
-// Needs two Ticker processes (the first with two windows) at floating level, so a running OneWindow ignores them:
+// Needs two Ticker processes (the first with two windows) at floating level, so a running OneStage ignores them:
 //   open -n Ticker.app --args --windows 2 --floating 1 …; open -n Ticker.app --args --floating 1 …
 import AppKit
 import ApplicationServices
@@ -213,7 +213,7 @@ private final class ProbePanel: NSPanel {
     axSetBool(w, kAXMinimizedAttribute, true); await ms(1200); await probe("minimized"); axSetBool(w, kAXMinimizedAttribute, false); await ms(600)
 }
 
-/// Drives a running OneWindow: --path "x,y;x,y;…" [--option 1] [--slip 0] [--hover 1] [--shots /dir]: presses at the first point, drags through
+/// Drives a running OneStage: --path "x,y;x,y;…" [--option 1] [--slip 0] [--hover 1] [--shots /dir]: presses at the first point, drags through
 /// the others (with ⌥ held at the press if asked), releases. One point is a click. Saves the display after every leg and at the end.
 @MainActor func modeDrag() async throws {
     let pts = (arg("--path") ?? "").split(separator: ";").map { p -> CGPoint in

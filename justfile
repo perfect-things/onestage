@@ -4,7 +4,7 @@
 default:
     @just --list
 
-# Build and sign OneWindow.app
+# Build and sign OneStage.app
 build:
     scripts/build.sh
 
@@ -12,15 +12,15 @@ build:
 test *args:
     swift test {{args}}
 
-# Build, quit any running OneWindow, and launch the fresh bundle
+# Build, quit any running OneStage, and launch the fresh bundle
 run: build
-    -pkill -x OneWindow
-    open OneWindow.app
+    -pkill -x OneStage
+    open OneStage.app
 
-# Create the self-signed "OneWindow Development" identity (once)
+# Create the self-signed "OneStage Development" identity (once)
 signing-identity:
     scripts/make-signing-identity.sh
 
 # Remove build products
 clean:
-    rm -rf .build OneWindow.app
+    rm -rf .build OneStage.app

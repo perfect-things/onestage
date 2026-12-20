@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import OneWindowCore
+@testable import OneStageCore
 
 @Suite struct DockBadgesTests {
     @Test func applicationItemsWithALabel() {

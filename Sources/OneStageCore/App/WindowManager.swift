@@ -3,15 +3,15 @@ import os
 import ScreenCaptureKit
 import ImageIO
 
-/// `log stream --predicate 'subsystem == "dev.onewindow"'` shows switch timings.
-let perfLog = Logger(subsystem: "dev.onewindow", category: "perf")
+/// `log stream --predicate 'subsystem == "dev.onestage"'` shows switch timings.
+let perfLog = Logger(subsystem: "dev.onestage", category: "perf")
 
 /// Owns the layout: puts the active window in the content area and gets every other managed window
 /// out of the way, then drives the sidebar.
 ///
 /// Inactive windows are never left behind the active one (the user's call). macOS can only hide
 /// whole apps, so an inactive window of *another* app has its app hidden (instant), and one of the
-/// *same* app as the active window is minimized (Dock animation); OneWindow's own windows are
+/// *same* app as the active window is minimized (Dock animation); OneStage's own windows are
 /// ordered out (instant).
 ///
 /// Switching must feel instant, so the switch path never waits: it shows and focuses the new
@@ -134,14 +134,14 @@ final class WindowManager {
             guard let self else { return }
             for id in activeIDs { Task { await thumbnails.refresh(id, ifOlderThan: 1) } }
         }
-        // Development hook, off unless `defaults write dev.onewindow.app debugHooks -bool true`:
-        // a distributed notification "dev.onewindow.debug.switch" with object "N" acts like a
+        // Development hook, off unless `defaults write dev.onestage.app debugHooks -bool true`:
+        // a distributed notification "dev.onestage.debug.switch" with object "N" acts like a
         // click on the N-th sidebar tile (1-based), so switches can be driven and measured from
         // a shell.
         if UserDefaults.standard.bool(forKey: "debugHooks") {
             // Object "N" or "N|/dir": with a directory, screenshots of the whole display are
             // saved there at fixed moments of the switch (to judge the animation by its look).
-            DistributedNotificationCenter.default().addObserver(forName: .init("dev.onewindow.debug.switch"), object: nil, queue: .main) { [weak self] n in
+            DistributedNotificationCenter.default().addObserver(forName: .init("dev.onestage.debug.switch"), object: nil, queue: .main) { [weak self] n in
                 let parts = (n.object as? String)?.split(separator: "|", maxSplits: 1).map(String.init) ?? []
                 let index = parts.first == "prev" ? 0 : parts.first.flatMap(Int.init)
                 let shotDir = parts.count > 1 ? parts[1] : nil
@@ -793,7 +793,7 @@ final class WindowManager {
     /// Full pass: place the active window, put every other visible window away, redraw the sidebar.
     ///
     /// Windows of the frontmost app are left alone when it isn't the active window's app: a new
-    /// window (or OneWindow's Settings) is listed by a rescan before its focus notification
+    /// window (or OneStage's Settings) is listed by a rescan before its focus notification
     /// arrives, and putting it away then would hide the window the user just opened.
     func relayout() {
         guard running, drag == nil else { return }
