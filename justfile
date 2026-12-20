@@ -40,9 +40,12 @@ release version:
         since="$(git describe --tags --abbrev=0 2>/dev/null || git rev-list --max-parents=0 HEAD)"
         echo "Writing release notes for changes since $since…"
         mkdir -p "$(dirname "$notes")"
+        # Through a temporary file: if Claude fails, its error must not be reused as the notes.
+        draft="$(mktemp)"
         echo "Use the app-store-changelog skill to write release notes for OneStage {{version}} (a macOS window manager), covering every change since $since. This text goes on the GitHub release page. Reply with only the notes: Markdown, '- ' bullets, optionally under '### New' / '### Improved' / '### Fixed' headings, no title, no preamble, no questions. If nothing is user-facing, reply with one bullet saying so." \
             | claude -p --allowedTools "Skill Read Grep Glob Bash(git log:*) Bash(git diff:*) Bash(git show:*) Bash(.agents/skills/app-store-changelog/scripts/collect_release_changes.sh:*)" \
-            > "$notes"
+            > "$draft"
+        mv "$draft" "$notes"
     fi
     ${EDITOR:-vi} "$notes"
     grep -q '[^[:space:]]' "$notes" || { echo "✗ $notes is empty; not releasing" >&2; exit 1; }
