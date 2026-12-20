@@ -50,6 +50,8 @@ final class SidebarPanel {
     /// The tile each window is in (a pair's two windows share one).
     private var tileOf: [UInt32: UInt32] = [:]
     private var vertical = true
+    /// Whether the picture under the pointer grows smoothly (off with the animations).
+    var animatesHover = true
 
     init() {
         panel = SidebarNSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
@@ -104,13 +106,24 @@ final class SidebarPanel {
         return (tile, NSPoint(x: p.x - frame.minX, y: frame.maxY - p.y))   // the document is flipped, tiles aren't
     }
 
-    /// Shows the buttons of the tile under the pointer, and only those.
+    /// Enlarges the picture of the tile under the pointer and shows its buttons, and only those.
     private func updateHover() {
         guard NSEvent.pressedMouseButtons & 1 == 0 else { return }   // a click or drag is under way
         let point = panel.mouseLocationOutsideOfEventStream
         let inside = panel.isVisible && scroll.frame.contains(point)
         let hovered = inside ? hit(point) : nil
-        for tile in tiles.values { tile.hover(at: tile === hovered?.tile ? hovered?.point : nil) }
+        let animated = animatesHover && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        for tile in tiles.values {
+            let on = tile === hovered?.tile
+            tile.hover(at: on ? hovered?.point : nil, room: on ? room(around: tile.windowID) : 0, animated: animated)
+        }
+    }
+
+    /// Space between a tile's picture and the sidebar's edges: a picture growing past them would be cut off.
+    private func room(around id: UInt32) -> CGFloat {
+        guard let f = destinations[id] else { return 0 }
+        let size = document.frame.size
+        return max(0, min(f.minX, size.width - f.maxX, f.minY, size.height - f.maxY + TileView.labelHeight))
     }
 
     /// Places the panel; `frame` is in AX coordinates, nil hides the sidebar.
@@ -177,9 +190,15 @@ final class SidebarPanel {
 
     /// Hides a tile's picture (its title stays) while a picture is flying into it, so the
     /// flying picture becomes the tile's.
-    func setTileHidden(_ id: UInt32, _ hidden: Bool) { tile(of: id)?.setPictureHidden(hidden, of: id) }
+    func setTileHidden(_ id: UInt32, _ hidden: Bool) {
+        tile(of: id)?.setPictureHidden(hidden, of: id)
+        if !hidden { updateHover() }   // the pointer may be on it: it grows only now
+    }
 
-    func revealAllTiles() { tiles.values.forEach { $0.setPictureHidden(false) } }
+    func revealAllTiles() {
+        tiles.values.forEach { $0.setPictureHidden(false) }
+        updateHover()
+    }
 
     var windowNumber: Int { panel.windowNumber }
 
@@ -242,10 +261,13 @@ final class SidebarPanel {
     /// - Parameter fitting: the picture's size; the rect is then the aspect-fit rect the tile
     ///   draws that picture in, so a flying picture ends (or starts) exactly on the tile's own.
     /// - Parameter wholeTile: for a pair, both pictures' area instead of that of window `id`.
-    func tileFrame(_ id: UInt32, fitting size: CGSize? = nil, wholeTile: Bool = false) -> CGRect? {
+    /// - Parameter asShown: with the growth under the pointer, for a picture that starts there or lands on
+    ///   a tile that still shows its own. Other landings find the tile empty, and an empty tile isn't enlarged.
+    func tileFrame(_ id: UInt32, fitting size: CGSize? = nil, wholeTile: Bool = false, asShown: Bool = false) -> CGRect? {
         guard panel.isVisible, let tileID = tileOf[id], let dest = destinations[tileID] else { return nil }
         // The picture part of the tile: everything above the title line (document is flipped).
         var picture = NSRect(x: dest.minX, y: dest.minY, width: dest.width, height: max(0, dest.height - TileView.labelHeight - 2))
+        if asShown, let view = tiles[tileID] { picture = view.enlarged(picture) }
         if !wholeTile, let view = tiles[tileID] { picture = view.area(of: id, in: picture) }
         if let size { picture = LayoutEngine.aspectFit(size, in: picture) }
         let onScreen = panel.convertToScreen(document.convert(picture, to: nil))
@@ -358,6 +380,8 @@ private final class TileView: NSView {
     private var pictures: [Picture] = []
     /// Between a pair's two pictures while the pointer is on the tile.
     private var split: TileButton?
+    /// How far the picture may grow on each side while the pointer is on the tile; 0 while it isn't.
+    private var room: CGFloat = 0
     private var icons: [NSImageView] = []
     private let label = NSTextField(labelWithString: "")
 
@@ -382,6 +406,9 @@ private final class TileView: NSView {
     static let cornerRadius: CGFloat = 10
     /// Space between a badge or close button and its picture's edges.
     private static let badgeInset: CGFloat = 5
+    /// How much larger the picture under the pointer is.
+    private static let hoverGrowth = 0.06
+    private static let hoverDuration = 0.15
     /// Space between a pair's two pictures.
     static let pairGap: CGFloat = 4
 
@@ -421,6 +448,7 @@ private final class TileView: NSView {
             p.badge?.alphaValue = hidden ? 0 : 1
             p.close?.alphaValue = hidden ? 0 : 1
         }
+        if hidden { setRoom(0, animated: false) }   // the flying picture lands on the normal size
         CATransaction.commit()
     }
 
@@ -441,9 +469,12 @@ private final class TileView: NSView {
     }
 
     /// Shows the close button of the window at `point` (nil: of none), and a pair's split button;
-    /// the one at `point` is highlighted.
-    func hover(at point: NSPoint?) {
-        if point != nil, isPair, !pictures.contains(where: { $0.layer.opacity == 0 }) {
+    /// the one at `point` is highlighted. The picture grows, by at most `room` on each side.
+    func hover(at point: NSPoint?, room: CGFloat, animated: Bool) {
+        let isEmpty = pictures.contains { $0.layer.opacity == 0 }
+        // Last, so new buttons are in place and grow along with the picture.
+        defer { setRoom(point == nil || isEmpty ? 0 : room, animated: animated) }
+        if point != nil, isPair, !isEmpty {
             if split == nil {
                 let v = TileButton(.split)
                 v.layer?.zPosition = 2
@@ -469,6 +500,22 @@ private final class TileView: NSView {
         }
     }
 
+    private func setRoom(_ new: CGFloat, animated: Bool) {
+        guard new != room else { return }
+        room = new
+        layer?.zPosition = new > 0 ? 1 : 0   // above the neighbours if the tiles are close together
+        guard animated else { layoutPictures(); return }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Self.hoverDuration
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            context.allowsImplicitAnimation = true
+            layoutPictures(animated: true)
+        }
+    }
+
+    /// The tile's picture area, larger while the pointer is on it.
+    func enlarged(_ whole: CGRect) -> CGRect { LayoutEngine.grown(whole, by: Self.hoverGrowth, room: room) }
+
     /// What the button at `point` does.
     func button(at point: NSPoint) -> TileAction? {
         if split?.frame.contains(point) == true { return .split(windowID) }
@@ -484,9 +531,13 @@ private final class TileView: NSView {
 
     /// The picture area above the title; each picture fills its aspect-fit rect, corners rounded
     /// on the picture itself (not on letterbox bars), exactly where a flight lands.
-    private func layoutPictures() {
-        let whole = CGRect(x: 0, y: Self.labelHeight + 2, width: bounds.width, height: max(0, bounds.height - Self.labelHeight - 2))
-        CATransaction.begin(); CATransaction.setDisableActions(true)
+    private func layoutPictures(animated: Bool = false) {
+        let whole = enlarged(CGRect(x: 0, y: Self.labelHeight + 2, width: bounds.width, height: max(0, bounds.height - Self.labelHeight - 2)))
+        CATransaction.begin(); CATransaction.setDisableActions(!animated)
+        if animated {   // as `setRoom`'s context, so the pictures and the views on them move as one
+            CATransaction.setAnimationDuration(Self.hoverDuration)
+            CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
+        }
         split?.frame = CGRect(x: (whole.midX - TileButton.side / 2).rounded(), y: (whole.midY - TileButton.side / 2).rounded(),
                               width: TileButton.side, height: TileButton.side)
         for p in pictures {

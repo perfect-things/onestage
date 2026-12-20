@@ -173,6 +173,9 @@ swift test                # unit tests (OneWindowCoreTests, Swift Testing)
   "Quit app if its last window is closed" (Sidebar, off by default) then quits the app. `WindowTracker.hasWindows` decides: AX
   sees only the current Space, so windows on others come from the window server (`SpacesPrivate`, as in Wicher); a closed
   window its app keeps alive is on no Space. In doubt the app keeps running.
+- The picture under the pointer grows by 6 % (`TileView.hoverGrowth`), but never past the sidebar's edges, where it would be
+  cut off: with no sidebar padding it doesn't grow. An empty tile (a picture is flying into it) isn't enlarged, so flights land
+  on the normal size and it grows at the reveal; flights that start from a tile use `tileFrame(asShown:)`.
 - While a setting is changed with the mouse down only the sidebar follows (`settingsChanged`); windows are placed at the release.
   Moving the Settings window under the pointer made the width slider jump.
 - Sidebar geometry: an edge strip (`sidebarThickness`, 100–600 pt), tiles inside `sidebarPadding`, with

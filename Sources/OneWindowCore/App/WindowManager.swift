@@ -238,7 +238,7 @@ final class WindowManager {
         let arriving = incoming.map { member -> Arrival in
             let image = picture(member)
             return Arrival(id: member, image: image,
-                           from: start(member) ?? sidebar.tileFrame(member, fitting: image.map { CGSize(width: $0.width, height: $0.height) }))
+                           from: start(member) ?? sidebar.tileFrame(member, fitting: image.map { CGSize(width: $0.width, height: $0.height) }, asShown: true))
         }
         let leaving = activeIDs
         lastOutgoing = activeID
@@ -389,7 +389,7 @@ final class WindowManager {
         var flights: [SwitchAnimator.Flight] = []
         for out in leaving {
             guard springSpeed != nil, let w = tracker.windows[out], w.isVisible, let image = picture(out), let start = from ?? w.knownFrame,
-                  let to = sidebar.tileFrame(out, fitting: CGSize(width: image.width, height: image.height)) else { continue }
+                  let to = sidebar.tileFrame(out, fitting: CGSize(width: image.width, height: image.height), asShown: showsActive) else { continue }
             if !showsActive { sidebar.setTileHidden(out, true) }
             flights.append(.init(image: image, from: start, to: to, fromRadius: from == nil ? 0 : SidebarPanel.tileCornerRadius,
                                  toRadius: SidebarPanel.tileCornerRadius, fromShadow: 0.35, toShadow: 0))
@@ -970,6 +970,7 @@ final class WindowManager {
                              title: members.count > 1 ? members.map(\.appName).joined(separator: " + ") : w.displayTitle,
                              isActive: active.contains(w.windowID) && w.windowID != draggedOut)
         }
+        sidebar.animatesHover = self.springSpeed != nil
         let aspect = layout.content.height > 0 ? layout.content.width / layout.content.height : 1.6
         sidebar.update(models, padding: s.sidebarPadding, gap: s.tileGap, aspect: aspect, covered: layout.covered,
                        springSpeed: springSpeed) { [thumbnails] id in thumbnails.cache[id]?.layerContents }

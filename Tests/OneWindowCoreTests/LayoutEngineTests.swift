@@ -150,6 +150,17 @@ import Testing
                                    padding: .all(0), gap: 0, aspect: 1).frames.isEmpty)
     }
 
+    @Test func grownKeepsCentreAndProportions() {
+        let r = CGRect(x: 10, y: 20, width: 200, height: 100)
+        #expect(LayoutEngine.grown(r, by: 0.1, room: 50) == CGRect(x: 0, y: 15, width: 220, height: 110))
+    }
+
+    @Test func grownStaysWithinTheRoom() {
+        let r = CGRect(x: 10, y: 20, width: 200, height: 100)
+        #expect(LayoutEngine.grown(r, by: 0.1, room: 5) == CGRect(x: 5, y: 17.5, width: 210, height: 105))
+        #expect(LayoutEngine.grown(r, by: 0.1, room: 0) == r)
+    }
+
     @Test func fitLeavesAWindowInsideAlone() {
         let content = CGRect(x: 200, y: 40, width: 1000, height: 800)
         let f = CGRect(x: 300, y: 100, width: 500, height: 400)

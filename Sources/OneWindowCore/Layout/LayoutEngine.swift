@@ -125,6 +125,14 @@ extension LayoutEngine {
         let w = size.width * scale, h = size.height * scale
         return CGRect(x: rect.midX - w / 2, y: rect.midY - h / 2, width: w, height: h)
     }
+
+    /// `rect` grown around its centre, in proportion, by at most `room` on any side.
+    public static func grown(_ rect: CGRect, by share: Double, room: Double) -> CGRect {
+        let longest = max(rect.width, rect.height)
+        guard longest > 0 else { return rect }
+        let share = min(share, 2 * max(0, room) / longest)
+        return rect.insetBy(dx: -rect.width * share / 2, dy: -rect.height * share / 2)
+    }
 }
 
 extension CGRect {

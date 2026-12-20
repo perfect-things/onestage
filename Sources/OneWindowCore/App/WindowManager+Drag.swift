@@ -94,7 +94,7 @@ extension WindowManager {
         let isPair = pairs.pair(of: id) != nil
         let image = isPair ? pairPicture(id) : picture(id)
         let size = isPair ? sidebar.pictureSize
-            : sidebar.tileFrame(id, fitting: image.map { CGSize(width: $0.width, height: $0.height) })?.size ?? sidebar.pictureSize
+            : sidebar.tileFrame(id, fitting: image.map { CGSize(width: $0.width, height: $0.height) }, asShown: true)?.size ?? sidebar.pictureSize
         start(Drag(id: id, fromTile: true, image: image, size: size, place: .sidebar))
         for member in pairs.members(with: id) { sidebar.setTileHidden(member, true) }
         dragOverlay.showPicture(image, at: pictureFrame(at: Self.pointer, size))
@@ -286,10 +286,8 @@ extension WindowManager {
                 if isManual, before == .sidebar { manualOrder.move(d.id, after: other) }
                 arrange(other)
             }
-            if isManual, before == .sidebar {
-                sidebar.revealAllTiles()
-                relayoutSidebar(springSpeed: springSpeed)
-            }
+            if isManual, before == .sidebar { sidebar.revealAllTiles() }
+            relayoutSidebar(springSpeed: springSpeed)   // the active pair's tile, if shown, swaps its pictures too
         }
         outlineSlot(animated: true)
     }
