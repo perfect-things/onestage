@@ -55,6 +55,8 @@ enum CommandRegistry {
         CommandSpec(name: "reorder", title: "Move To…",
                     summary: "Moves a window or group to a place in the sidebar (0 is the top). Switches to the Manual order.",
                     arguments: [window, ArgumentSpec(name: "index", kind: .index)], defaultTarget: .ask, palette: false),
+        CommandSpec(name: "fullSize", title: "Toggle Full Size",
+                    summary: "Gives the focused window of the active group the whole main area, or puts it back beside the other one."),
         CommandSpec(name: "zoomIn", title: "Zoom In",
                     summary: "Gives a window of a group the whole main area (switching to it first).",
                     arguments: [optionalWindow], defaultTarget: .active),
@@ -71,6 +73,9 @@ enum CommandRegistry {
         CommandSpec(name: "moveLeft", title: "Move Left", summary: "Puts the focused window of the active group on the left."),
         CommandSpec(name: "moveRight", title: "Move Right", summary: "Puts the focused window of the active group on the right."),
     ]
+
+    /// Commands a global shortcut can run: palette commands that need nothing picked first.
+    static var shortcuttable: [CommandSpec] { all.filter { $0.palette && $0.defaultTarget != .ask && $0.arguments.allSatisfy(\.optional) } }
 
     static func spec(named name: String) -> CommandSpec? { all.first { $0.name.lowercased() == name.lowercased() } }
 

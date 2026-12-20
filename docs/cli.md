@@ -19,6 +19,7 @@ onestage group <window> <other>    Puts two single windows side by side, the fir
 onestage ungroup [window]          Splits a group into two windows again.
 onestage close [window]            Presses the window's close button, as the sidebar's does (and quits its app, if that's set).
 onestage reorder <window> <index>  Moves a window or group to a place in the sidebar (0 is the top). Switches to the Manual order.
+onestage fullSize                  Gives the focused window of the active group the whole main area, or puts it back beside the other one.
 onestage zoomIn [window]           Gives a window of a group the whole main area (switching to it first).
 onestage zoomOut [window]          Puts a full-size window back beside the other one.
 onestage focusNext                 Shows the next window or group down the sidebar.

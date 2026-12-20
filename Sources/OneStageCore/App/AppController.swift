@@ -14,8 +14,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         guard let self else { return .failure(CommandError("OneStage is quitting.")) }
         return await self.manager.perform(request)
     }
-    /// The registered full-size shortcut and its hot-key id.
-    private var fullSizeHotKey: (combo: HotKeyCombo, id: UInt32?)?
+    /// The registered shortcuts, by command name, with their hot-key ids.
+    private var hotKeys: [String: (combo: HotKeyCombo, id: UInt32?)] = [:]
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Diagnostics: `open -n OneStage.app --args --dump-windows /path/out.txt` lists the windows
@@ -75,15 +75,26 @@ final class AppController: NSObject, NSApplicationDelegate {
         return false
     }
 
-    /// Registers the full-size shortcut, again when it changes.
+    /// Registers each command's shortcut (Settings › Shortcuts), again when they change. A press runs
+    /// the command as the CLI would; one that can't run now beeps.
     private func updateHotKeys(_ settings: Settings) {
-        let combo = settings.fullSizeShortcut
-        guard fullSizeHotKey?.combo != combo else { return }
-        if let id = fullSizeHotKey?.id { HotKeyCenter.shared.unregister(id) }
-        let id = HotKeyCenter.shared.register(combo) { [weak self] pressed in
-            if pressed { self?.manager.toggleFullSize() }
+        let wanted = settings.shortcuts.filter { CommandRegistry.spec(named: $0.key) != nil }
+        for (name, registered) in hotKeys where wanted[name] != registered.combo {
+            if let id = registered.id { HotKeyCenter.shared.unregister(id) }
+            hotKeys[name] = nil
         }
-        fullSizeHotKey = (combo, id)
+        for (name, combo) in wanted where hotKeys[name] == nil {
+            let id = HotKeyCenter.shared.register(combo) { [weak self] pressed in
+                guard pressed, let self else { return }
+                Task {
+                    if case .failure(let e) = await self.manager.perform(CommandRequest(name: name)) {
+                        perfLog.notice("shortcut for \(name, privacy: .public): \(e.message, privacy: .public)")
+                        NSSound.beep()
+                    }
+                }
+            }
+            hotKeys[name] = (combo, id)
+        }
     }
 
     /// Shows or hides the menu-bar icon (Settings › General › Show menu bar icon).

@@ -42,6 +42,9 @@ extension WindowManager {
             }
         case "reorder":
             return moveTile(of: command.windows[0], to: command.index ?? 0)
+        case "fullSize":
+            guard let id = activeID, pairs.pair(of: id) != nil else { return .failure(CommandError("Full size is for a window of a group.")) }
+            toggleFullSize()
         case "zoomIn", "zoomOut":
             return zoom(command.windows.first, in: command.spec.name == "zoomIn")
         case "focusNext", "focusPrevious":

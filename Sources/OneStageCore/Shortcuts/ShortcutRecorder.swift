@@ -20,8 +20,9 @@ import SwiftUI
 /// in the Form's keyboard focus like the controls around it.
 @Observable @MainActor
 final class ShortcutRecorder {
-    var combo: HotKeyCombo {
-        didSet { if !isRecording { title = combo.displayString } }
+    /// nil: no shortcut yet.
+    var combo: HotKeyCombo? {
+        didSet { if !isRecording { title = Self.label(combo) } }
     }
     /// Returns why a chord cannot be used, or nil to accept it.
     @ObservationIgnored var validate: (HotKeyCombo) -> String? = { _ in nil }
@@ -42,9 +43,11 @@ final class ShortcutRecorder {
 
     private static let prompt = "Type shortcut…"
 
-    init(combo: HotKeyCombo) {
+    static func label(_ combo: HotKeyCombo?) -> String { combo?.displayString ?? "None" }
+
+    init(combo: HotKeyCombo?) {
         self.combo = combo
-        title = combo.displayString
+        title = Self.label(combo)
     }
 
     isolated deinit { stopRecording() }
@@ -89,7 +92,7 @@ final class ShortcutRecorder {
         HotKeyCenter.shared.resume()
         onRecordingChanged(false)
         messageWork?.cancel()
-        title = combo.displayString
+        title = Self.label(combo)
     }
 
     private func handle(_ event: NSEvent) -> NSEvent? {
@@ -157,26 +160,37 @@ extension HotKeyCombo {
     }
 }
 
-/// The button that shows a shortcut and records a new one when clicked (as in Wicher).
+/// The button that shows a shortcut and records a new one when clicked (as in Wicher), with a button
+/// to remove it.
 struct ShortcutField: View {
-    var combo: HotKeyCombo
-    let onChange: (HotKeyCombo) -> Void
+    var combo: HotKeyCombo?
+    /// Why a chord can't be used (taken by another command), or nil.
+    var validate: (HotKeyCombo) -> String? = { _ in nil }
+    let onChange: (HotKeyCombo?) -> Void
     /// Made on appear, not in `init`: a view's `init` runs on every parent render.
     @State private var recorder: ShortcutRecorder?
 
     var body: some View {
-        Group {
-            let button = Button { recorder?.toggleRecording() } label: {
-                Text(recorder?.title ?? combo.displayString).frame(minWidth: 72)
+        HStack(spacing: 4) {
+            Group {
+                let button = Button { recorder?.toggleRecording() } label: {
+                    Text(recorder?.title ?? ShortcutRecorder.label(combo)).frame(minWidth: 72)
+                }
+                if recorder?.isRecording == true { button.buttonStyle(.borderedProminent) } else { button.buttonStyle(.bordered) }
             }
-            if recorder?.isRecording == true { button.buttonStyle(.borderedProminent) } else { button.buttonStyle(.bordered) }
+            .help("Click, then press the new shortcut. Esc cancels.")
+            Button { onChange(nil) } label: { Image(systemName: "xmark.circle.fill") }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.secondary)
+                .help("Remove the shortcut")
+                .opacity(combo == nil ? 0 : 1)
+                .disabled(combo == nil)
         }
-        .help("Click, then press the new shortcut. Esc cancels.")
         .onAppear {
             guard recorder == nil else { return }
             let recorder = ShortcutRecorder(combo: combo)
-            recorder.validate = { $0.problem }
-            recorder.onChange = onChange
+            recorder.validate = { $0.problem ?? validate($0) }
+            recorder.onChange = { onChange($0) }
             self.recorder = recorder
         }
         .onChange(of: combo) { _, new in if recorder?.isRecording == false { recorder?.combo = new } }

@@ -145,22 +145,31 @@ struct W: SortableWindow {
     }
 }
 
-struct FullSizeShortcutTests {
-    @Test func defaultsToControlOptionReturnAndSurvivesARoundTrip() throws {
+struct ShortcutSettingsTests {
+    @Test func fullSizeHasItsShortcutByDefaultAndShortcutsSurviveARoundTrip() throws {
         var s = Settings()
-        #expect(s.fullSizeShortcut.displayString == "⌃⌥↩")
-        s.fullSizeShortcut = HotKeyCombo(keyCode: 3, carbonModifiers: 256)   // ⌘F
+        #expect(s.shortcuts == ["fullSize": .fullSizeDefault])
+        #expect(HotKeyCombo.fullSizeDefault.displayString == "⌃⌥↩")
+        s.shortcuts["focusNext"] = HotKeyCombo(keyCode: 3, carbonModifiers: 256)   // ⌘F
+        s.shortcuts["fullSize"] = nil
         let back = try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(s))
-        #expect(back.fullSizeShortcut == s.fullSizeShortcut)
+        #expect(back.shortcuts == s.shortcuts)
     }
 
-    @Test func oldSettingsGetTheDefault() throws {
-        let back = try JSONDecoder().decode(Settings.self, from: Data(#"{"groupGap": 12}"#.utf8))
-        #expect(back.fullSizeShortcut == .fullSizeDefault && back.groupGap == 12)
+    @Test func theOldFullSizeSettingIsCarriedOver() throws {
+        let old = #"{"fullSizeShortcut": {"keyCode": 3, "carbonModifiers": 256}, "groupGap": 12}"#
+        let back = try JSONDecoder().decode(Settings.self, from: Data(old.utf8))
+        #expect(back.shortcuts == ["fullSize": HotKeyCombo(keyCode: 3, carbonModifiers: 256)] && back.groupGap == 12)
     }
 
     @Test func aPlainKeyIsRefused() {
         #expect(HotKeyCombo(keyCode: 3, carbonModifiers: 0).problem != nil)
         #expect(HotKeyCombo.fullSizeDefault.problem == nil)
+    }
+
+    @Test func everyShortcuttableCommandNeedsNothingPicked() {
+        let names = CommandRegistry.shortcuttable.map(\.name)
+        #expect(names.contains("fullSize") && names.contains("focusNext"))
+        #expect(!names.contains("activate") && !names.contains("group") && !names.contains("list") && !names.contains("find"))
     }
 }

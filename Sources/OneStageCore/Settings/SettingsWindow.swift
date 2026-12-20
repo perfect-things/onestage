@@ -7,7 +7,7 @@ import SwiftUI
 // draws the contents (rows from `SettingsRows.swift`, shared with Wicher).
 
 enum SettingsPane: String, CaseIterable, Identifiable {
-    case general, sidebar, mainWindow, about
+    case general, sidebar, mainWindow, shortcuts, about
 
     var id: Self { self }
 
@@ -16,6 +16,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .general: "General"
         case .sidebar: "Sidebar"
         case .mainWindow: "Main Window"
+        case .shortcuts: "Shortcuts"
         case .about: "About"
         }
     }
@@ -25,6 +26,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .general: "gearshape"
         case .sidebar: "sidebar.left"
         case .mainWindow: "macwindow"
+        case .shortcuts: "keyboard"
         case .about: "info.circle"
         }
     }
@@ -199,6 +201,7 @@ struct SettingsDetail: View {
             case .general: GeneralPane(model: model, store: model.store)
             case .sidebar: SidebarPane(store: model.store)
             case .mainWindow: MainWindowPane(store: model.store)
+            case .shortcuts: ShortcutsPane(store: model.store)
             case .about: AboutPane(model: model)
             }
         }
@@ -318,12 +321,46 @@ struct MainWindowPane: View {
                 } label: {
                     SettingLabel("Gap between grouped windows", hint: "To show two windows side by side, drag one from the sidebar onto the main window, or onto another one in the sidebar.")
                 }
-                LabeledContent {
-                    ShortcutField(combo: store.settings.fullSizeShortcut) { store.settings.fullSizeShortcut = $0 }
-                } label: {
-                    SettingLabel("Full-size shortcut", hint: "Gives the focused window of a group the whole main area, over the other one. Press it again, or switch to another window, to put them side by side again.")
+            }
+        }
+    }
+}
+
+/// A global shortcut for any command that needs nothing picked first (`CommandRegistry.shortcuttable`).
+struct ShortcutsPane: View {
+    @Bindable var store: SettingsStore
+
+    private static let groups: [(title: String, names: [String])] = [
+        ("Switching", ["focusNext", "focusPrevious", "focusLeft", "focusRight"]),
+        ("Groups", ["fullSize", "zoomIn", "zoomOut", "moveLeft", "moveRight", "ungroup"]),
+        ("Sidebar", ["moveUp", "moveDown"]),
+        ("Windows", ["close"]),
+    ]
+
+    var body: some View {
+        let specs = CommandRegistry.shortcuttable
+        let listed = Set(Self.groups.flatMap(\.names))
+        SettingsForm {
+            ForEach(Self.groups, id: \.title) { group in
+                SettingsSection(group.title) {
+                    ForEach(group.names.compactMap { name in specs.first { $0.name == name } }, id: \.name) { row($0) }
                 }
             }
+            let others = specs.filter { !listed.contains($0.name) }
+            if !others.isEmpty {
+                SettingsSection("Other") { ForEach(others, id: \.name) { row($0) } }
+            }
+        }
+    }
+
+    private func row(_ spec: CommandSpec) -> some View {
+        LabeledContent {
+            ShortcutField(combo: store.settings.shortcuts[spec.name], validate: { combo in
+                store.settings.shortcuts.first { $0.key != spec.name && $0.value == combo }
+                    .flatMap { CommandRegistry.spec(named: $0.key)?.title }.map { "Used by \($0)" }
+            }) { store.settings.shortcuts[spec.name] = $0 }
+        } label: {
+            SettingLabel(spec.title, hint: spec.summary)
         }
     }
 }
@@ -376,7 +413,8 @@ struct AboutPane: View {
         "Click a window in the sidebar to switch to it.",
         "Click the desktop, or the sidebar's empty space, to put the active window away; click again to bring it back.",
         "Drag a window from the sidebar onto the main window, or onto another one in the sidebar, to show two side by side. The button between them splits them again.",
-        "Press \(model.store.settings.fullSizeShortcut.displayString) to give the focused window of a pair the whole main area, and again to go back.",
+        model.store.settings.shortcuts["fullSize"].map { "Press \($0.displayString) to give the focused window of a pair the whole main area, and again to go back." }
+            ?? "Toggle Full Size (give it a shortcut in Settings › Shortcuts) gives the focused window of a pair the whole main area.",
         "Drag a window by its title bar into the sidebar to put it away, or out of a pair.",
     ] }
 

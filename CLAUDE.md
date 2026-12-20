@@ -164,11 +164,10 @@ swift test                # unit tests (OneStageCoreTests, Swift Testing)
   - Cra, Claude and VS Code have `AXEnhancedUserInterface` on, which makes AppKit animate AX resizes and put the window back
     at its old position meanwhile. Resize only inside `AX.unanimated` (`AX.setFrame` does), which turns it off for the call.
   - Un-minimizing a same-app partner takes the focus a moment later: `keepFocus` gives it back.
-  - Full size (`toggleFullSize`, global shortcut `fullSizeShortcut`, default ⌃⌥↩, the user's call): the focused window
+  - Full size (`toggleFullSize`, the `fullSize` command, default shortcut ⌃⌥↩, the user's call): the focused window
     of the active group takes the whole main area over its partner (`fullSizeID`, honoured by `targetFrame`). It ends
     when the focus leaves that window (`activeID`'s `didSet`), so switching away and back shows the pair side by side.
-    Its picture isn't refreshed meanwhile (wrong shape for its half of the tile). Shortcuts are Wicher's `HotKeyCenter`
-    (Carbon `RegisterEventHotKey`) and `ShortcutRecorder`, in `Shortcuts/`.
+    Its picture isn't refreshed meanwhile (wrong shape for its half of the tile).
   - To drive it: `spikes` mode `drag` (`--path`, `--option`, `--clicks`, `--slip`, `--cmdtab`, `--shots`) with Ticker windows.
     It clicks whatever is on screen, so check that OneStage is running first.
 - Commands (`Commands/`, run by `WindowManager+Commands`): every command is defined once in `CommandRegistry` (name,
@@ -183,6 +182,10 @@ swift test                # unit tests (OneStageCoreTests, Swift Testing)
   flags (`--dump-windows`) run the app. The app listens on `~/Library/Application Support/OneStage/OneStage.sock` (0600),
   one JSON line each way per connection, snake_case keys. Usage errors are answered without the app. The cask links the
   binary as `onestage`. Reference: `docs/cli.md`.
+- Shortcuts (Settings › Shortcuts, `Settings.shortcuts` by command name; the old `fullSizeShortcut` key is carried
+  over): any command in `CommandRegistry.shortcuttable` (palette commands that need nothing picked) can have a global
+  shortcut; a press runs it through `perform` and beeps on an error. Wicher's `HotKeyCenter` (Carbon
+  `RegisterEventHotKey`) and `ShortcutRecorder`, in `Shortcuts/`; a chord another command uses is refused.
 - "Manual" order (`Windows/ManualOrder`, pure and tested): the user's own order, kept apart from `stripOrder` and saved in
   UserDefaults (`manualOrder.v1`). Every window has a place, the active ones too, so switching never changes the order. An
   app keeps one place after its last window is gone, since window IDs don't survive a relaunch. A pair's windows are
