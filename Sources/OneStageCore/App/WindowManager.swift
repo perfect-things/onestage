@@ -24,8 +24,15 @@ final class WindowManager {
     let animator = SwitchAnimator()
     /// The active window: the focused one, if a pair is active (see `activeIDs`).
     var activeID: UInt32? {
-        didSet { if let id = activeID, let w = tracker.windows[id] { activePID = w.pid } }
+        didSet {
+            if let id = activeID, let w = tracker.windows[id] { activePID = w.pid }
+            // Full size is temporary: it ends when the focus leaves that window.
+            if let zoomed = fullSizeID, zoomed != activeID { fullSizeID = nil }
+        }
     }
+    /// The window of the active group shown full size, over its partner, until toggled off or
+    /// the focus leaves it (`toggleFullSize`).
+    var fullSizeID: UInt32?
     /// The app of the window that was active last; still known once that window is closed.
     var activePID: pid_t?
     /// The window groups, active or in the sidebar.

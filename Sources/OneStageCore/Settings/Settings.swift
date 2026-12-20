@@ -76,6 +76,8 @@ public struct Settings: Codable, Equatable, Sendable {
     public var switchToRecentWindow: Bool = false
     /// Space between the two windows of a group.
     public var groupGap: Double = 8
+    /// Global shortcut giving the focused window of the active group the whole main area, and back.
+    public var fullSizeShortcut: HotKeyCombo = .fullSizeDefault
 
     public init() {}
 
@@ -115,6 +117,7 @@ public struct Settings: Codable, Equatable, Sendable {
         keepMainWindowMaximised = (try? c.decode(Bool.self, forKey: .keepMainWindowMaximised)) ?? d.keepMainWindowMaximised
         switchToRecentWindow = (try? c.decode(Bool.self, forKey: .switchToRecentWindow)) ?? d.switchToRecentWindow
         groupGap = (try? c.decode(Double.self, forKey: .groupGap)) ?? d.groupGap
+        fullSizeShortcut = (try? c.decode(HotKeyCombo.self, forKey: .fullSizeShortcut)) ?? d.fullSizeShortcut
     }
 }
 

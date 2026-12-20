@@ -9,6 +9,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     private lazy var gate = GateController { [weak self] in self?.manager.start(); self?.rebuildMenu() }
     private var statusItem: NSStatusItem?
     private var sigterm: DispatchSourceSignal?
+    /// The registered full-size shortcut and its hot-key id.
+    private var fullSizeHotKey: (combo: HotKeyCombo, id: UInt32?)?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Diagnostics: `open -n OneStage.app --args --dump-windows /path/out.txt` lists the windows
@@ -48,8 +50,10 @@ final class AppController: NSObject, NSApplicationDelegate {
         store.onChange = { [weak self] settings in
             self?.manager.settingsChanged()
             self?.updateStatusItem(settings)
+            self?.updateHotKeys(settings)
         }
         updateStatusItem(store.settings)
+        updateHotKeys(store.settings)
         gate.evaluate()
     }
 
@@ -62,6 +66,17 @@ final class AppController: NSObject, NSApplicationDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         settingsWindow.show()
         return false
+    }
+
+    /// Registers the full-size shortcut, again when it changes.
+    private func updateHotKeys(_ settings: Settings) {
+        let combo = settings.fullSizeShortcut
+        guard fullSizeHotKey?.combo != combo else { return }
+        if let id = fullSizeHotKey?.id { HotKeyCenter.shared.unregister(id) }
+        let id = HotKeyCenter.shared.register(combo) { [weak self] pressed in
+            if pressed { self?.manager.toggleFullSize() }
+        }
+        fullSizeHotKey = (combo, id)
     }
 
     /// Shows or hides the menu-bar icon (Settings › General › Show menu bar icon).

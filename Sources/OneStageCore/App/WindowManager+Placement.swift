@@ -36,7 +36,8 @@ extension WindowManager {
     /// (`checkDelays`) and redone until the frame holds. Notifications during that run (our own
     /// echoes, the app's late resizes) are left to the checks.
     func geometryChanged(_ id: UInt32) {
-        if running, activeIDs.contains(id) { refreshPictureSoon(id) }
+        // A full-size window's picture would have the wrong shape for its half of the tile.
+        if running, activeIDs.contains(id), id != fullSizeID { refreshPictureSoon(id) }
         guard running, drag == nil, !slider.isMoving(id), activeIDs.contains(id) else { return }
         if NSEvent.pressedMouseButtons & 1 != 0 {
             // The user is dragging: drop any running checks and act once the mouse is released,
@@ -103,6 +104,9 @@ extension WindowManager {
     func targetFrame(for w: ManagedWindow) -> CGRect {
         let s = store.settings
         layout = LayoutEngine.layout(screen: ScreenGeometry.usableArea, display: ScreenGeometry.displayArea, settings: s)
+        if w.windowID == fullSizeID, drag == nil, preview.isEmpty, pairs.pair(of: w.windowID) != nil {
+            return LayoutEngine.windowFrame(content: layout.content, windowSize: w.knownFrame?.size ?? layout.content.size, resizable: w.isResizable)
+        }
         let slot = preview[w.windowID] ?? pairs.pair(of: w.windowID).map { .half($0.side(of: w.windowID)) }
         if let slot {
             let area = switch slot {
@@ -166,5 +170,24 @@ extension WindowManager {
             settingsRelease = timer
         }
         relayout()
+    }
+
+    /// Gives the focused window of the active group the whole main area, over its partner, or puts
+    /// it back beside it (the full-size shortcut). Switching away also puts it back.
+    func toggleFullSize() {
+        guard running, drag == nil, let id = activeID, pairs.pair(of: id) != nil, tracker.windows[id] != nil else {
+            NSSound.beep()
+            return
+        }
+        fullSizeID = fullSizeID == id ? nil : id
+        perfLog.notice("full size \(self.fullSizeID == nil ? "off" : "on", privacy: .public) for \(id)")
+        tracker.windows[id]?.refocus()   // on top of its partner
+        placeActive()
+        // Electron apps apply a resize late: check, as after any correction.
+        DispatchQueue.main.asyncAfter(deadline: .now() + Timings.frameChecks[0]) { [weak self] in
+            guard let self else { return }
+            for member in activeIDs where pendingChecks[member] == nil { reconcile(member, check: 0) }
+        }
+        if fullSizeID == nil { Task { await thumbnails.refresh(id) } }   // its half-size picture again
     }
 }

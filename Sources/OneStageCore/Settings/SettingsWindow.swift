@@ -318,6 +318,11 @@ struct MainWindowPane: View {
                 } label: {
                     SettingLabel("Gap between grouped windows", hint: "To show two windows side by side, drag one from the sidebar onto the main window, or onto another one in the sidebar.")
                 }
+                LabeledContent {
+                    ShortcutField(combo: store.settings.fullSizeShortcut) { store.settings.fullSizeShortcut = $0 }
+                } label: {
+                    SettingLabel("Full-size shortcut", hint: "Gives the focused window of a group the whole main area, over the other one. Press it again, or switch to another window, to put them side by side again.")
+                }
             }
         }
     }

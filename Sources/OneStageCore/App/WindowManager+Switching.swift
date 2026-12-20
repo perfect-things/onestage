@@ -220,8 +220,10 @@ extension WindowManager {
         }
         // The other window of the active pair: only the focus moves.
         if activeIDs.contains(id) {
+            let wasFullSize = fullSizeID != nil
             activeID = id
             tracker.noteActivated(id)
+            if wasFullSize && fullSizeID == nil { placeActive() }   // the partner took the focus: back side by side
             return
         }
         let t0 = ContinuousClock.now

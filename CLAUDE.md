@@ -164,6 +164,11 @@ swift test                # unit tests (OneStageCoreTests, Swift Testing)
   - Cra, Claude and VS Code have `AXEnhancedUserInterface` on, which makes AppKit animate AX resizes and put the window back
     at its old position meanwhile. Resize only inside `AX.unanimated` (`AX.setFrame` does), which turns it off for the call.
   - Un-minimizing a same-app partner takes the focus a moment later: `keepFocus` gives it back.
+  - Full size (`toggleFullSize`, global shortcut `fullSizeShortcut`, default ⌃⌥↩, the user's call): the focused window
+    of the active group takes the whole main area over its partner (`fullSizeID`, honoured by `targetFrame`). It ends
+    when the focus leaves that window (`activeID`'s `didSet`), so switching away and back shows the pair side by side.
+    Its picture isn't refreshed meanwhile (wrong shape for its half of the tile). Shortcuts are Wicher's `HotKeyCenter`
+    (Carbon `RegisterEventHotKey`) and `ShortcutRecorder`, in `Shortcuts/`.
   - To drive it: `spikes` mode `drag` (`--path`, `--option`, `--clicks`, `--slip`, `--cmdtab`, `--shots`) with Ticker windows.
     It clicks whatever is on screen, so check that OneStage is running first.
 - "Manual" order (`Windows/ManualOrder`, pure and tested): the user's own order, kept apart from `stripOrder` and saved in

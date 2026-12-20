@@ -144,3 +144,23 @@ struct W: SortableWindow {
         #expect(abs(FrameCheck.meanLuminance(solid(255)) - 765) < 1)
     }
 }
+
+struct FullSizeShortcutTests {
+    @Test func defaultsToControlOptionReturnAndSurvivesARoundTrip() throws {
+        var s = Settings()
+        #expect(s.fullSizeShortcut.displayString == "⌃⌥↩")
+        s.fullSizeShortcut = HotKeyCombo(keyCode: 3, carbonModifiers: 256)   // ⌘F
+        let back = try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(s))
+        #expect(back.fullSizeShortcut == s.fullSizeShortcut)
+    }
+
+    @Test func oldSettingsGetTheDefault() throws {
+        let back = try JSONDecoder().decode(Settings.self, from: Data(#"{"groupGap": 12}"#.utf8))
+        #expect(back.fullSizeShortcut == .fullSizeDefault && back.groupGap == 12)
+    }
+
+    @Test func aPlainKeyIsRefused() {
+        #expect(HotKeyCombo(keyCode: 3, carbonModifiers: 0).problem != nil)
+        #expect(HotKeyCombo.fullSizeDefault.problem == nil)
+    }
+}
