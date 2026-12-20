@@ -19,6 +19,9 @@ swift test                # unit tests (OneStageCoreTests, Swift Testing)
   and AppKit would then skip macOS 27 behaviour (Liquid Glass controls).
 - Deployment target is macOS 27.3. The per-app AX trust API
   (`kAXTrustedCheckOptionTargetBundleIdentifier`) starts there.
+- Icon: `Resources/OneStage.icon` (Icon Composer). After editing it run `just icon`, which rebuilds `Resources/Assets.car`
+  and the previews; `build.sh` only copies the result.
+- Releases: `just release x.y.z`; see the `release` skill.
 - `spikes/` is a standalone test harness (its own `build.sh`), not part of the package.
 
 ## Architecture (`Sources/OneStageCore`)

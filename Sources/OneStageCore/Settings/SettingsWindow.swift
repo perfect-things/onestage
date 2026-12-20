@@ -277,10 +277,8 @@ struct AboutPane: View {
     var body: some View {
         VStack(spacing: 10) {
             Spacer()
-            // Placeholder until the app icon is designed.
-            Image(systemName: "rectangle.leadinghalf.inset.filled")
-                .font(.system(size: 96, weight: .light))
-                .foregroundStyle(Color.accentColor)
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
                 .frame(width: 128, height: 128)
                 .accessibilityHidden(true)
             Text("OneStage")
@@ -302,7 +300,6 @@ struct AboutPane: View {
         .padding(24)
     }
 
-    /// Placeholder: the repository isn't created yet.
     static let repository = URL(string: "https://github.com/perfect-things/onestage")!
 
     /// The GitHub mark (Octicons `mark-github`, MIT) as a template image, as in Wicher.

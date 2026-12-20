@@ -25,6 +25,8 @@ cp Info.plist "$APP/Contents/Info.plist"
 SDK_VERSION="$(xcrun --show-sdk-version)"
 MIN_OS="$(otool -l "$APP/Contents/MacOS/OneStage" | awk '/LC_BUILD_VERSION/{f=1} f&&/minos/{print $2; exit}')"
 vtool -set-build-version macos "$MIN_OS" "$SDK_VERSION" -replace -output "$APP/Contents/MacOS/OneStage" "$APP/Contents/MacOS/OneStage"
+# Icon: prebuilt by scripts/make-icon.sh from Resources/OneStage.icon (needs Xcode).
+cp Resources/Assets.car "$APP/Contents/Resources/"
 
 # Sign with a stable identity when one exists, so TCC grants (control + Screen Recording)
 # survive rebuilds (see scripts/make-signing-identity.sh). Ad-hoc signatures change the

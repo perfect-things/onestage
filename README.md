@@ -1,9 +1,21 @@
+<img src="Resources/preview/onestage-light.png" alt="OneStage icon" width="128">
+
 # OneStage
 
 A macOS window manager: one active window fills the screen's content area, and every other
 window waits as a thumbnail in a glass sidebar. Click a tile to swap.
 
 macOS 27.3+, Apple Silicon. Stage Manager must be off.
+
+## Install
+
+```sh
+brew install --cask perfect-things/tap/onestage
+```
+
+Or grab the `.dmg` from [Releases](https://github.com/perfect-things/onestage/releases).
+OneStage is self-signed, not notarized: the first launch of a downloaded copy needs
+**System Settings › Privacy & Security › Open Anyway** (Homebrew installs skip this).
 
 ## Build
 

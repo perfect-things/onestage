@@ -1,0 +1,135 @@
+# Builds, signs and publishes a release when a v* tag is pushed (`just release x.y.z`),
+# then writes the cask (.github/cask.rb) to perfect-things/homebrew-tap.
+# Started by hand (Actions › Release › Run workflow) it is a trial run: it builds, signs and
+# packages, and checks the tap key, but publishes nothing.
+#
+# Secrets:
+#   SIGNING_P12           base64 of the "OneStage Development" identity exported as .p12
+#   SIGNING_P12_PASSWORD  its export password
+#   TAP_DEPLOY_KEY        private half of a write deploy key on perfect-things/homebrew-tap
+
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: xcode-27
+    env:
+      # The image's default Xcode is older; the code needs the macOS 27.3 SDK.
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check version
+        run: |
+          VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Info.plist)"
+          if [[ "$GITHUB_REF_TYPE" == tag && "$TAG" != "v$VERSION" ]]; then
+            echo "::error::Tag $TAG does not match Info.plist version $VERSION"
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      # Compiled only: the image runs macOS 27.0, too old to load code built for 27.3.
+      # `just release` runs the tests before it tags.
+      - name: Compile tests
+        run: swift build --build-tests
+
+      # The same self-signed identity as local builds, so the designated requirement —
+      # and with it the user's permissions — stays the same across releases.
+      - name: Import signing identity
+        env:
+          SIGNING_P12: ${{ secrets.SIGNING_P12 }}
+          SIGNING_P12_PASSWORD: ${{ secrets.SIGNING_P12_PASSWORD }}
+        run: |
+          if [[ -z "$SIGNING_P12" ]]; then
+            echo "::error::SIGNING_P12 is not set; an ad-hoc build would lose its permissions on every update"
+            exit 1
+          fi
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASS="$(uuidgen)"
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
+          base64 --decode <<< "$SIGNING_P12" > "$RUNNER_TEMP/identity.p12"
+          security import "$RUNNER_TEMP/identity.p12" -k "$KEYCHAIN" -P "$SIGNING_P12_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/identity.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+
+      - name: Build
+        run: |
+          scripts/build.sh
+          # build.sh falls back to ad-hoc signing silently; a release must not.
+          codesign -dvv OneStage.app 2>&1 | grep -q '^Authority=OneStage Development$' \
+            || { echo "::error::OneStage.app is not signed with OneStage Development"; exit 1; }
+
+      - name: Package
+        run: |
+          ZIP="OneStage-$VERSION.zip"
+          DMG="OneStage-$VERSION.dmg"
+          ditto -c -k --keepParent OneStage.app "$ZIP"
+
+          STAGE="$RUNNER_TEMP/dmg"
+          mkdir -p "$STAGE"
+          ditto OneStage.app "$STAGE/OneStage.app"
+          ln -s /Applications "$STAGE/Applications"
+          # hdiutil on hosted runners intermittently fails with "Resource busy".
+          for attempt in 1 2 3; do
+            hdiutil create -volname OneStage -srcfolder "$STAGE" -format UDZO -ov "$DMG" && break
+            [[ $attempt == 3 ]] && exit 1
+            sleep 5
+          done
+
+          echo "ZIP=$ZIP" >> "$GITHUB_ENV"
+          echo "DMG=$DMG" >> "$GITHUB_ENV"
+          echo "SHA=$(shasum -a 256 "$ZIP" | cut -d' ' -f1)" >> "$GITHUB_ENV"
+
+      - name: Publish release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # What's New comes from .github/release-notes/$TAG.md (written by `just release`);
+        # without one, GitHub's commit list stands in.
+        run: |
+          NOTES="$RUNNER_TEMP/notes.md"
+          GENERATE=()
+          if [[ -s ".github/release-notes/$TAG.md" ]]; then
+            { echo "## What's New"; echo; cat ".github/release-notes/$TAG.md"; echo; } > "$NOTES"
+          else
+            GENERATE=(--generate-notes)
+          fi
+          cat .github/release-notes.md >> "$NOTES"
+          gh release create "$TAG" "$ZIP" "$DMG" \
+            --title "OneStage $VERSION" \
+            --notes-file "$NOTES" \
+            "${GENERATE[@]}"
+
+      - name: Update Homebrew cask
+        env:
+          TAP_DEPLOY_KEY: ${{ secrets.TAP_DEPLOY_KEY }}
+        run: |
+          eval "$(ssh-agent -s)"
+          ssh-add - <<< "$TAP_DEPLOY_KEY"
+          git clone git@github.com:perfect-things/homebrew-tap.git "$RUNNER_TEMP/tap"
+          sed -E \
+            -e "s/^  version \".*\"/  version \"$VERSION\"/" \
+            -e "s/^  sha256 \".*\"/  sha256 \"$SHA\"/" \
+            .github/cask.rb > "$RUNNER_TEMP/tap/Casks/onestage.rb"
+          cd "$RUNNER_TEMP/tap"
+          git add Casks/onestage.rb
+          if git diff --cached --quiet; then
+            echo "Cask already at $VERSION"
+            exit 0
+          fi
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -m "onestage $VERSION"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then git push; else git push --dry-run; fi

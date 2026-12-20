@@ -8,6 +8,8 @@
 	<string>OneStage</string>
 	<key>CFBundleExecutable</key>
 	<string>OneStage</string>
+	<key>CFBundleIconName</key>
+	<string>OneStage</string>
 	<key>CFBundleIdentifier</key>
 	<string>dev.onestage.app</string>
 	<key>CFBundleInfoDictionaryVersion</key>
