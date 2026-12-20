@@ -84,9 +84,32 @@ final class WindowManager {
     static func nearlyEqual(_ a: CGRect, _ b: CGRect) -> Bool {
         abs(a.minX - b.minX) <= 2 && abs(a.minY - b.minY) <= 2 && abs(a.width - b.width) <= 2 && abs(a.height - b.height) <= 2
     }
-    /// Apps we hid and windows we put away, restored on pause/quit.
-    private var hiddenByUs = Set<pid_t>()
-    private var putAwayByUs = Set<UInt32>()
+    /// Apps we hid and windows we put away, restored on pause/quit. Saved as they change
+    /// (`PutAwayRecord`), so the next run can restore them after a crash.
+    private var hiddenByUs = Set<pid_t>() { didSet { if hiddenByUs != oldValue { saveRecord() } } }
+    private var putAwayByUs = Set<UInt32>() { didSet { if putAwayByUs != oldValue { saveRecord() } } }
+    /// Bundle IDs of the apps in `hiddenByUs`, for the record.
+    private var hiddenBundleIDs: [pid_t: String] = [:]
+
+    private func saveRecord() {
+        var apps: [Int32: String] = [:]
+        for pid in hiddenByUs { apps[pid] = hiddenBundleIDs[pid] ?? NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? "" }
+        PutAwayRecord(apps: apps, windows: putAwayByUs).save()
+    }
+
+    /// Takes over what a run that ended without restoring it (a crash) left hidden or put away,
+    /// so Pause and Quit put it back too. Read before anything is hidden, so it holds only that run's.
+    private func adoptPreviousRecord() {
+        let record = PutAwayRecord.load()
+        guard !record.isEmpty else { return }
+        var running: [Int32: String] = [:]
+        for app in NSWorkspace.shared.runningApplications { if let id = app.bundleIdentifier { running[app.processIdentifier] = id } }
+        let valid = record.stillValid(running: running, windows: Set(tracker.windows.keys))
+        perfLog.notice("previous run left \(valid.apps.count) apps hidden, \(valid.windows.count) windows put away")
+        for (pid, id) in valid.apps { hiddenBundleIDs[pid] = id }
+        hiddenByUs.formUnion(valid.apps.keys)
+        putAwayByUs.formUnion(valid.windows)
+    }
     /// When we last showed the active window ourselves: until the apps confirm, a rescan may still
     /// read it as hidden, which must not be mistaken for the user hiding it.
     private var shownAt = Date.distantPast
@@ -159,12 +182,38 @@ final class WindowManager {
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.relayout() }
         }
+        // AX notifications sent while the Mac slept are lost, and apps can come back with windows
+        // moved (displays reconnecting) or changed: read everything again after a wake.
+        for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.woke() }
+            }
+        }
+    }
+
+    private var wakeCheck: DispatchWorkItem?
+
+    /// After a wake (system or display): rescan every app, then, once things settle, put the active
+    /// window back in place and take fresh pictures. Both wake notices come together; one pass runs.
+    private func woke() {
+        guard running else { return }
+        tracker.scheduleRefresh(pid: nil)
+        wakeCheck?.cancel()
+        let check = DispatchWorkItem { [weak self] in
+            guard let self, running else { return }
+            perfLog.notice("wake: relayout")
+            relayout()
+            for id in activeIDs { Task { await thumbnails.refresh(id) } }
+        }
+        wakeCheck = check
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: check)
     }
 
     func start() {
         guard !running else { return }
         running = true
         tracker.start()
+        adoptPreviousRecord()
         dockBadges.start { [store] in store.settings.showBadges && store.settings.sidebarPosition != .hidden }
         knownIDs = Set(tracker.windows.keys)
         activeID = tracker.focusedWindowID() ?? tracker.windows.values.first(where: \.isVisible)?.windowID
@@ -197,7 +246,7 @@ final class WindowManager {
         sidebar.setFrame(nil, vertical: true)
         for pid in hiddenByUs { NSRunningApplication(processIdentifier: pid)?.unhide() }
         for id in putAwayByUs { tracker.windows[id]?.bringBack() }
-        hiddenByUs = []; putAwayByUs = []
+        hiddenByUs = []; putAwayByUs = []; hiddenBundleIDs = [:]
         for id in activeIDs where id != activeID { tracker.windows[id]?.show() }
         if let id = activeID { tracker.windows[id]?.bringBack() }
     }
@@ -587,6 +636,7 @@ final class WindowManager {
         } else {
             NSRunningApplication(processIdentifier: w.pid)?.hide()
             tracker.markAppHidden(w.pid)
+            hiddenBundleIDs[w.pid] = w.bundleID
             hiddenByUs.insert(w.pid)
         }
     }

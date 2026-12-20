@@ -1,8 +1,9 @@
 import AppKit
 import SwiftUI
 
-/// Shown at launch while something blocks OneStage (Stage Manager on, permissions missing).
-/// Polls every 2 s while open; closes and calls `onReady` once nothing blocks.
+/// Shown at launch while something blocks OneStage (Stage Manager on, permissions missing), or
+/// warns about other window managers (also when one starts later). Polls every 2 s while open;
+/// closes and calls `onReady` once nothing blocks.
 @MainActor
 final class GateController {
     private var window: NSWindow?
@@ -18,9 +19,22 @@ final class GateController {
         show()
     }
 
+    /// For a window manager that started while OneStage runs: warns if it isn't ignored. Nothing
+    /// stops meanwhile.
+    func warnAboutOtherManagers() {
+        guard case .otherManagers = GateState.current() else { return }
+        evaluate()
+    }
+
+    /// "Continue anyway": remembers the window managers running now, then carries on.
+    func ignoreOtherManagers() {
+        if case let .otherManagers(names) = model.state { OtherWindowManagers.ignored.formUnion(names) }
+        evaluate()
+    }
+
     private func show() {
         if window == nil {
-            let host = NSHostingController(rootView: GateView(model: model))
+            let host = NSHostingController(rootView: GateView(model: model, onContinue: { [weak self] in self?.ignoreOtherManagers() }))
             host.sizingOptions = .preferredContentSize
             let w = NSWindow(contentViewController: host)
             w.styleMask = [.titled, .closable, .fullSizeContentView]
@@ -29,9 +43,16 @@ final class GateController {
             w.isReleasedWhenClosed = false
             w.center()
             window = w
-            NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { _ in
+            NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { [weak self] _ in
                 // Closing the gate window without resolving it quits: there is nothing else to show.
-                MainActor.assumeIsolated { if GateState.current() != .ready { NSApp.terminate(nil) } }
+                // A warning about other window managers is only a warning: closing it carries on.
+                MainActor.assumeIsolated {
+                    switch GateState.current() {
+                    case .ready: break
+                    case .otherManagers: self?.ignoreOtherManagers()
+                    default: NSApp.terminate(nil)
+                    }
+                }
             }
         }
         NSApp.activate()
@@ -63,12 +84,14 @@ final class GateModel {
 
 struct GateView: View {
     @Bindable var model: GateModel
+    let onContinue: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             switch model.state {
             case .stageManagerOn: stageManager
             case let .needsPermissions(control, screen): permissions(control: control, screen: screen)
+            case let .otherManagers(names): otherManagers(names)
             case .ready: Text("All set.")
             }
         }
@@ -90,6 +113,25 @@ struct GateView: View {
                     .buttonStyle(.glass)
             }
             ProgressView().controlSize(.small).opacity(0.6)
+        }
+    }
+
+    private func otherManagers(_ names: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Label(names.count == 1 ? "\(names[0]) is running" : "Other window managers are running", systemImage: "exclamationmark.triangle")
+                .font(.title2.bold())
+            Text("\(ListFormatter.localizedString(byJoining: names)) also \(names.count == 1 ? "moves" : "move") windows, and would fight OneStage over where the active window goes. Quit \(names.count == 1 ? "it" : "them") to use OneStage on its own; OneStage carries on as soon as \(names.count == 1 ? "it quits" : "they quit").")
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button("Quit OneStage") { NSApp.terminate(nil) }
+                    .buttonStyle(.glass)
+                Spacer()
+                Button("Continue Anyway", action: onContinue)
+                    .buttonStyle(.glassProminent)
+            }
+            Text("OneStage won't warn about \(names.count == 1 ? "it" : "them") again.")
+                .font(.footnote).foregroundStyle(.secondary)
         }
     }
 

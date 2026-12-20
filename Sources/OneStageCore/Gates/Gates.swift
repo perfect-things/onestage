@@ -70,11 +70,15 @@ enum Permissions {
 enum GateState: Equatable {
     case stageManagerOn
     case needsPermissions(control: Bool, screen: Bool)
+    /// Other window managers are running; the user may carry on (`OtherWindowManagers.ignored`).
+    case otherManagers([String])
     case ready
 
     static func current() -> GateState {
         if StageManager.isEnabled { return .stageManagerOn }
         let control = Permissions.canControlSomeApps, screen = Permissions.canCaptureScreen
-        return control && screen ? .ready : .needsPermissions(control: control, screen: screen)
+        guard control && screen else { return .needsPermissions(control: control, screen: screen) }
+        let others = OtherWindowManagers.running()
+        return others.isEmpty ? .ready : .otherManagers(others)
     }
 }

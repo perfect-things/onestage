@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 import SwiftUI
 
 // The Settings window, laid out like Wicher's: a sidebar of panes beside one grouped column,
@@ -35,7 +36,49 @@ final class SettingsModel {
     @ObservationIgnored var onPaneChange: ((SettingsPane) -> Void)?
     let store: SettingsStore
 
-    init(store: SettingsStore) { self.store = store }
+    /// `SMAppService.mainApp.status`, cached: it is an XPC round trip, and the toggle reads it on
+    /// every render (as in Wicher). See `refreshLoginItem()`.
+    private(set) var loginItemStatus: SMAppService.Status = .notRegistered
+    /// Why the last (un)registration failed, until the next attempt.
+    private(set) var loginItemError: String?
+    @ObservationIgnored private var observer: NSObjectProtocol?
+
+    init(store: SettingsStore) {
+        self.store = store
+        // Approval happens in System Settings; pick it up when the user comes back.
+        observer = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshLoginItem() }
+        }
+    }
+
+    func refreshLoginItem() { loginItemStatus = SMAppService.mainApp.status }
+
+    /// Login-item state lives in ServiceManagement, not in Settings. Waiting for approval counts as
+    /// on (`register()` succeeded) and `loginItemHint` says what is left to do; a failure snaps
+    /// the switch back and says why.
+    var openAtLogin: Binding<Bool> {
+        Binding(get: { [weak self] in
+                    self.map { $0.loginItemStatus == .enabled || $0.loginItemStatus == .requiresApproval } ?? false
+                },
+                set: { [weak self] on in
+                    guard let self else { return }
+                    do {
+                        if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+                        loginItemError = nil
+                    } catch {
+                        loginItemError = error.localizedDescription
+                    }
+                    refreshLoginItem()
+                })
+    }
+
+    var loginItemNeedsApproval: Bool { loginItemStatus == .requiresApproval }
+
+    var loginItemHint: String? {
+        if let loginItemError { return "macOS refused the change: \(loginItemError)" }
+        if loginItemNeedsApproval { return "Allow OneStage in System Settings › General › Login Items to finish turning this on." }
+        return nil
+    }
 
     var version: String {
         let info = Bundle.main.infoDictionary
@@ -54,6 +97,7 @@ final class SettingsWindow {
 
     func show() {
         if window == nil { build() }
+        model.refreshLoginItem()
         SelfActivation.activate()
         window?.makeKeyAndOrderFront(nil)
         window?.makeFirstResponder(nil)
@@ -152,7 +196,7 @@ struct SettingsDetail: View {
     var body: some View {
         Group {
             switch model.pane {
-            case .general: GeneralPane(store: model.store)
+            case .general: GeneralPane(model: model, store: model.store)
             case .sidebar: SidebarPane(store: model.store)
             case .mainWindow: MainWindowPane(store: model.store)
             case .about: AboutPane(model: model)
@@ -165,11 +209,19 @@ struct SettingsDetail: View {
 // MARK: - Panes
 
 struct GeneralPane: View {
+    let model: SettingsModel
     @Bindable var store: SettingsStore
 
     var body: some View {
         SettingsForm {
             SettingsSection {
+                SettingToggle("Open at login", hint: model.loginItemHint, isOn: model.openAtLogin)
+                if model.loginItemNeedsApproval {
+                    HStack {
+                        Spacer()
+                        Button("Open Login Items…") { SMAppService.openSystemSettingsLoginItems() }
+                    }
+                }
                 LabeledContent {
                     GlassSegmentedControl(accessibilityLabel: "Animations", segments: [
                         .init(value: AnimationSpeed.slow, title: "Slow"),

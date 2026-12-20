@@ -30,13 +30,18 @@ swift test                # unit tests (OneStageCoreTests, Swift Testing)
 - `Gates/`: Stage Manager must be off (OneStage refuses to run otherwise). Permissions:
   control of other apps (27.3 "System & App Protection Override", **no system prompt**: the
   user adds the app in Settings) and Screen Recording. New grants only reach a fresh process,
-  so the gate offers a relaunch.
+  so the gate offers a relaunch. Other window managers (`OtherWindowManagers`, by bundle ID, and yabai by process
+  name) get a warning in the same window, also when one starts later; "Continue Anyway" (or closing it) remembers
+  them in `ignoredWindowManagers`. A second copy (`SingleInstance`) waits 3 s for the first to quit (the
+  relaunch overlaps it), then asks it to show Settings and quits.
 - `App/WindowManager`: the orchestrator. The active window is placed in the content area. Every
   other managed window is put away: its app is hidden, or, if it belongs to the active window's
   app (macOS can't hide a single window), it is minimized; so are windows of menu-bar (accessory) apps, which macOS won't hide, and of apps
   showing a picture-in-picture video (`WindowFilter.isPictureInPicture`): browsers own that window, so hiding them would hide it. No backdrop, and nothing is stacked
   behind the active window (the user's call). What OneStage hid or minimized is restored on
-  Pause and on Quit. `SidebarPanel` floats above everything.
+  Pause and on Quit. It is also saved as it changes (`PutAwayRecord`, `putAway.v1`): after a crash the next run takes
+  over what is still valid, so its Pause and Quit restore that too. After a wake (system or display) every app is
+  rescanned and the active window re-placed (`woke`). `SidebarPanel` floats above everything.
 - **Switching must feel instant** (the user's hard requirement; measured about 70 ms click to
   visible). The click path never waits: show, focus, place from the cached `knownFrame`, and
   update the sidebar synchronously. Snapshotting and putting away the outgoing window happen
@@ -106,7 +111,7 @@ swift test                # unit tests (OneStageCoreTests, Swift Testing)
 - `Settings/`: `Settings` (Codable, decoded per field so new keys never reset old ones),
   `SettingsStore` (UserDefaults), and the Settings window, laid out like Wicher's (pane
   sidebar + grouped column; `SettingsRows.swift` is copied from Wicher). Panes: General
-  (animations, menu bar icon), Sidebar (position, width in pixels, 100–600 in steps of 10, padding, gap between
+  (open at login via `SMAppService`, animations, menu bar icon), Sidebar (position, width in pixels, 100–600 in steps of 10, padding, gap between
   tiles, order, icons, badges), Main Window (keep maximised, margins), About. Number boxes with steppers are
   clamped to 0–100.
 - Keeping the sidebar's space free: macOS has no API to reserve screen space (`visibleFrame`

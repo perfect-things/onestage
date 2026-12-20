@@ -19,6 +19,21 @@ final class AppController: NSObject, NSApplicationDelegate {
             NSApp.terminate(nil)
             return
         }
+        SingleInstance.waitForOthers { [weak self] in self?.launch() }
+    }
+
+    private func launch() {
+        DistributedNotificationCenter.default().addObserver(forName: SingleInstance.showSettings, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.settingsWindow.show() }
+        }
+        // A window manager started later is warned about too.
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { [weak self] n in
+            let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            MainActor.assumeIsolated {
+                guard let self, self.manager.isRunning, OtherWindowManagers.isKnown(bundleID: app?.bundleIdentifier) else { return }
+                self.gate.warnAboutOtherManagers()
+            }
+        }
         setupMainMenu()
         // `kill`/`pkill` (SIGTERM) would end us without applicationWillTerminate, leaving windows
         // hidden or minimized: restore them first, as on Quit.

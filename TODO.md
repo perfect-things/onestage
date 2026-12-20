@@ -1,6 +1,6 @@
 # TODO
 
-- [ ] preparation for publishing repo & package:
+- [x] preparation for publishing repo & package (folder rename left: `window-one` keeps the session history):
 	- ideate a better app name. (if nothing better comes up, maybe `slide-deck-wm`?)
 	- rename the app, folder, and any references in the app, code & docs
 	- create a github repo & push
@@ -8,7 +8,7 @@
 	- prepare the homebrew tap (update https://github.com/perfect-things/homebrew-tap)
 	- publish & release
 
-- [ ] optimization & improvements - check this repo and see if we can borrow any improvements: https://github.com/KiwiCanopy/KiwiDesk
+- [x] optimization & improvements (findings: `docs/kiwidesk-review.md`) - check this repo and see if we can borrow any improvements: https://github.com/KiwiCanopy/KiwiDesk
 
 - [ ] Refactoring: review the app against performance, usability and architecture, and see if we can improve the code quality & health, make it modular, reusable, etc.
 
