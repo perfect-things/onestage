@@ -42,24 +42,29 @@ extension WindowManager {
     /// The close button on a tile. The window stays where it is, hidden or minimized, unless it has
     /// something to ask (unsaved changes): then it becomes the active one.
     func close(_ id: UInt32) {
-        guard running, drag == nil, let w = tracker.windows[id] else { return }
-        Task {
-            let result = await w.close()
-            perfLog.notice("close \(id) (\(w.appName, privacy: .public)): \(String(describing: result), privacy: .public)")
-            guard running else { return }
-            switch result {
-            case .noCloseButton: NSSound.beep()
-            case .stillOpen: if tracker.windows[id] != nil { activate(id) }
-            case .closed:
-                let wasActive = activeIDs.contains(id)   // switched to in the meantime
-                tracker.markClosed(id)
-                if store.settings.quitAppWithLastWindow { quitIfWindowless(w) }
-                if wasActive || drag != nil { windowsChanged(); return }
-                knownIDs.remove(id)
-                dissolveBrokenPairs()
-                relayoutSidebar(springSpeed: springSpeed)   // the other tiles slide together
-            }
+        Task { if await closeWindow(id) == .noCloseButton { NSSound.beep() } }
+    }
+
+    /// Presses the window's close button; nil if there is nothing to close now.
+    @discardableResult
+    func closeWindow(_ id: UInt32) async -> AX.CloseResult? {
+        guard running, drag == nil, let w = tracker.windows[id] else { return nil }
+        let result = await w.close()
+        perfLog.notice("close \(id) (\(w.appName, privacy: .public)): \(String(describing: result), privacy: .public)")
+        guard running else { return result }
+        switch result {
+        case .noCloseButton: break
+        case .stillOpen: if tracker.windows[id] != nil { activate(id) }
+        case .closed:
+            let wasActive = activeIDs.contains(id)   // switched to in the meantime
+            tracker.markClosed(id)
+            if store.settings.quitAppWithLastWindow { quitIfWindowless(w) }
+            if wasActive || drag != nil { windowsChanged(); return result }
+            knownIDs.remove(id)
+            dissolveBrokenPairs()
+            relayoutSidebar(springSpeed: springSpeed)   // the other tiles slide together
         }
+        return result
     }
 
     /// A normal quit: the app may still ask something, or refuse.

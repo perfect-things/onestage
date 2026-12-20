@@ -284,6 +284,7 @@ extension WindowManager {
 
     /// The model and the sidebar: `id` (with its pair) becomes active. No window is touched.
     func beginSwitch(to id: UInt32, springSpeed: Double? = nil) {
+        walkCursor = SidebarWalk.cursor(afterSwitchTo: sidebar.orderedIDs.firstIndex(of: pairs.tileID(of: id)), ordering: store.settings.ordering)
         if store.settings.ordering == .stageManager, !showsActive {
             stripOrder = WindowSorting.swapIn(activeID.map(pairs.tileID), for: pairs.tileID(of: id), in: stripOrder)
         }

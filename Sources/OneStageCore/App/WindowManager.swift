@@ -33,6 +33,9 @@ final class WindowManager {
     /// The window of the active group shown full size, over its partner, until toggled off or
     /// the focus leaves it (`toggleFullSize`).
     var fullSizeID: UInt32?
+    /// Where the active window counts as being in the sidebar when it has no tile, for "Focus next /
+    /// previous" (`SidebarWalk`).
+    var walkCursor: Int?
     /// The app of the window that was active last; still known once that window is closed.
     var activePID: pid_t?
     /// The window groups, active or in the sidebar.

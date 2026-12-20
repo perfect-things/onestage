@@ -53,6 +53,11 @@ public struct ManualOrder: Codable, Equatable, Sendable {
         places.insert(contentsOf: moving, at: places.firstIndex { $0.window == other }.map { $0 + 1 } ?? places.count)
     }
 
+    /// Puts the windows in this order, after places kept for apps without a window.
+    public mutating func arrange(_ windows: [UInt32]) {
+        for id in windows { move([id], before: []) }
+    }
+
     public mutating func swap(_ a: UInt32, _ b: UInt32) {
         guard let i = places.firstIndex(where: { $0.window == a }), let j = places.firstIndex(where: { $0.window == b }) else { return }
         places.swapAt(i, j)

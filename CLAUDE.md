@@ -171,6 +171,13 @@ swift test                # unit tests (OneStageCoreTests, Swift Testing)
     (Carbon `RegisterEventHotKey`) and `ShortcutRecorder`, in `Shortcuts/`.
   - To drive it: `spikes` mode `drag` (`--path`, `--option`, `--clicks`, `--slip`, `--cmdtab`, `--shots`) with Ticker windows.
     It clicks whatever is on screen, so check that OneStage is running first.
+- Commands (`Commands/`, run by `WindowManager+Commands`): every command is defined once in `CommandRegistry` (name,
+  title, arguments, default target, whether it is for outside callers and/or the palette), for the CLI, shortcuts and
+  the palette to share. `perform` goes through the gestures' own code (`activate`, `dropOnTile`, `split`, `closeWindow`,
+  `toggleFullSize`), never `pairs`/`stripOrder`/`manualOrder` alone, and returns an error where a gesture would do
+  nothing. A group is addressed by either window's ID. Focus next/previous walks down the sidebar (`SidebarWalk`, with
+  `walkCursor` for an active window without a tile); reorder and Move up/down switch to the Manual order (the user's
+  calls). No front end yet: the socket/CLI comes next.
 - "Manual" order (`Windows/ManualOrder`, pure and tested): the user's own order, kept apart from `stripOrder` and saved in
   UserDefaults (`manualOrder.v1`). Every window has a place, the active ones too, so switching never changes the order. An
   app keeps one place after its last window is gone, since window IDs don't survive a relaunch. A pair's windows are

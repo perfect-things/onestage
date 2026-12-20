@@ -71,7 +71,7 @@ extension WindowManager {
     }
 
     /// Whether the window can be as narrow as half the main area: asked by trying, once per width.
-    private func takesHalf(_ id: UInt32) -> Bool {
+    func takesHalf(_ id: UInt32) -> Bool {
         guard let w = tracker.windows[id] else { return false }
         let half = halfWidth
         if let t = triedWidths[id], abs(t.asked - half) < 1 { return t.got <= half + Self.widthSlack }
@@ -189,7 +189,7 @@ extension WindowManager {
     }
 
     /// Two single windows, neither known to be too wide for half the main area.
-    private func mayGroup(_ a: UInt32, _ b: UInt32) -> Bool {
+    func mayGroup(_ a: UInt32, _ b: UInt32) -> Bool {
         [a, b].allSatisfy { id in
             pairs.pair(of: id) == nil && triedWidths[id].map { abs($0.asked - halfWidth) >= 1 || $0.got <= halfWidth + Self.widthSlack } ?? true
         }
@@ -305,7 +305,7 @@ extension WindowManager {
 
     /// Moves an active window to where it belongs now. Growing happens at once; shrinking too, and
     /// then the window slides to its side.
-    private func arrange(_ id: UInt32) {
+    func arrange(_ id: UInt32) {
         guard let w = tracker.windows[id] else { return }
         let target = targetFrame(for: w)
         let from = slider.frame(of: id) ?? w.liveFrame ?? target
@@ -400,7 +400,7 @@ extension WindowManager {
 
     /// A tile dropped on another one: the two form a group, in that tile's place. It stays in the
     /// sidebar, unless one of them is the active window: then the other joins it in the main area.
-    private func dropOnTile(_ d: Drag, _ other: UInt32, _ side: Side, from: CGRect) {
+    func dropOnTile(_ d: Drag, _ other: UInt32, _ side: Side, from: CGRect) {
         if activeID == other { dropTile(d, side, from: from); return }
         if activeID == d.id {
             if isManual { manualOrder.move(d.id, after: other) }
