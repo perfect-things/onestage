@@ -26,3 +26,40 @@ struct PutAwayRecordTests {
         #expect(PutAwayRecord.load(defaults).isEmpty)
     }
 }
+
+@MainActor
+struct PutAwayLedgerTests {
+    private func defaults(_ name: String) throws -> UserDefaults {
+        let d = try #require(UserDefaults(suiteName: name))
+        d.removePersistentDomain(forName: name)
+        return d
+    }
+
+    @Test func showingAWindowForgetsItAndItsApp() throws {
+        let ledger = PutAwayLedger(defaults: try defaults("ledger.shown"))
+        ledger.hidApp(10, bundleID: "com.a")
+        ledger.putAway(7)
+        ledger.shown(7, pid: 10)
+        #expect(ledger.record.isEmpty)
+    }
+
+    @Test func adoptsOnlyWhatIsStillValidAndKeepsItsOwn() throws {
+        let d = try defaults("ledger.adopt")
+        PutAwayRecord(apps: [10: "com.a", 11: "com.gone"], windows: [1, 2]).save(d)
+        let ledger = PutAwayLedger(defaults: d)
+        ledger.putAway(9)
+        let valid = ledger.adoptPrevious(running: [10: "com.a"], windows: [2, 9])
+        #expect(valid == PutAwayRecord(apps: [10: "com.a"], windows: [2]))
+        #expect(ledger.record == PutAwayRecord(apps: [10: "com.a"], windows: [2, 9]))
+    }
+
+    @Test func takeAllHandsEverythingBackAndClearsTheSavedRecord() throws {
+        let d = try defaults("ledger.take")
+        let ledger = PutAwayLedger(defaults: d)
+        ledger.hidApp(10, bundleID: "com.a")
+        ledger.save()
+        #expect(!PutAwayRecord.load(d).isEmpty)
+        #expect(ledger.takeAll() == PutAwayRecord(apps: [10: "com.a"], windows: []))
+        #expect(ledger.record.isEmpty && PutAwayRecord.load(d).isEmpty)
+    }
+}

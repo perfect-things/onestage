@@ -34,12 +34,17 @@ swift test                # unit tests (OneStageCoreTests, Swift Testing)
   name) get a warning in the same window, also when one starts later; "Continue Anyway" (or closing it) remembers
   them in `ignoredWindowManagers`. A second copy (`SingleInstance`) waits 3 s for the first to quit (the
   relaunch overlaps it), then asks it to show Settings and quits.
-- `App/WindowManager`: the orchestrator. The active window is placed in the content area. Every
+- `App/WindowManager`: the orchestrator, split by concern: `WindowManager` (state, start/stop, wake), `+Switching`
+  (clicks, focus, folding, the animation), `+Lifecycle` (putting away, closing, the active window gone, broken
+  pairs), `+Placement` (placing and reconciling the active windows), `+Sidebar`, `+Drag`. Its decisions live as pure,
+  tested functions in `Windows/WindowRules` (frame verdicts, what a relayout puts away, when an app is hidden); its
+  waits in `App/Timings`, each with where it is used. The active window is placed in the content area. Every
   other managed window is put away: its app is hidden, or, if it belongs to the active window's
   app (macOS can't hide a single window), it is minimized; so are windows of menu-bar (accessory) apps, which macOS won't hide, and of apps
   showing a picture-in-picture video (`WindowFilter.isPictureInPicture`): browsers own that window, so hiding them would hide it. No backdrop, and nothing is stacked
   behind the active window (the user's call). What OneStage hid or minimized is restored on
-  Pause and on Quit. It is also saved as it changes (`PutAwayRecord`, `putAway.v1`): after a crash the next run takes
+  Pause and on Quit. It is also saved as it changes (`PutAwayLedger` writes a `PutAwayRecord`, `putAway.v1`, at most once per
+  run-loop turn): after a crash the next run takes
   over what is still valid, so its Pause and Quit restore that too. After a wake (system or display) every app is
   rescanned and the active window re-placed (`woke`). `SidebarPanel` floats above everything.
 - **Switching must feel instant** (the user's hard requirement; measured about 70 ms click to
