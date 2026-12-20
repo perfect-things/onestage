@@ -5,7 +5,10 @@ import CoreGraphics
 /// Rules follow Wicher's (`~/Projects/wicher`, `WindowEnumerator.scanApp` / `WindowAssembly`):
 /// - every app except `.prohibited` ones is scanned, so menu-bar apps' Settings windows count;
 /// - only standard windows: dialogs, sheets, floating panels, popovers and system dialogs are not
-///   windows you switch to; a missing subrole is treated as standard;
+///   windows you switch to. A missing subrole needs the plausible-size floor: Finder's rename field
+///   (its field editor, about 80×18) is a window of its own with no subrole, and took over the main
+///   area whenever a file was renamed;
+/// - nothing smaller than `minWindowSize` is a window you switch to, whatever its subrole;
 /// - minimized windows and windows of hidden apps are kept. While its app is hidden, AppKit reports
 ///   a normal window's subrole as `AXDialog` (seen on 27.3), so for hidden apps the subrole is
 ///   ignored and Wicher's plausible-size floor (200×120) is used instead. A minimized Finder window
@@ -34,6 +37,9 @@ public enum WindowFilter {
     public static let standardSubrole = "AXStandardWindow"
     /// Smallest size an agent app's window must have to count (rejects HUDs and icon caches).
     public static let minAgentSize = CGSize(width: 160, height: 100)
+
+    /// Below this a window is a field editor, tooltip or badge, never one you switch to.
+    public static let minWindowSize = CGSize(width: 100, height: 50)
 
     /// Wicher's `isPlausibleWindow` floor, for windows whose subrole can't be trusted.
     public static let minPlausibleSize = CGSize(width: 200, height: 120)
@@ -66,7 +72,9 @@ public enum WindowFilter {
             guard let s = c.size else { return false }
             return isPlausible(s)
         }
-        if let subrole = c.subrole, subrole != standardSubrole { return false }
+        if let s = c.size, s.width < minWindowSize.width || s.height < minWindowSize.height { return false }
+        guard let subrole = c.subrole else { return c.size.map(isPlausible) ?? false }
+        if subrole != standardSubrole { return false }
         if c.appIsRegular { return true }
         // Agent apps: must be plausibly sized and shown. A window they closed but keep alive is
         // neither on screen nor minimized.

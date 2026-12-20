@@ -11,7 +11,17 @@ import Testing
 
     @Test func standardWindowOfDockApp() { #expect(WindowFilter.accepts(c())) }
 
-    @Test func missingSubroleCountsAsStandard() { #expect(WindowFilter.accepts(c(subrole: nil))) }
+    @Test func missingSubroleCountsWhenPlausiblySized() {
+        #expect(WindowFilter.accepts(c(subrole: nil, size: CGSize(width: 800, height: 600))))
+        #expect(!WindowFilter.accepts(c(subrole: nil, size: CGSize(width: 180, height: 600))))
+        #expect(!WindowFilter.accepts(c(subrole: nil, size: nil)))
+    }
+
+    @Test func finderRenameFieldIsNoWindow() {
+        // Finder's field editor while renaming: its own window, no subrole, about 80×18.
+        #expect(!WindowFilter.accepts(c(subrole: nil, size: CGSize(width: 82, height: 18))))
+        #expect(!WindowFilter.accepts(c(size: CGSize(width: 82, height: 18))))
+    }
 
     @Test func dialogsPanelsAndSheetsAreNotWindows() {
         for s in ["AXDialog", "AXFloatingWindow", "AXSystemDialog", "AXSystemFloatingWindow", "AXUnknown"] {
