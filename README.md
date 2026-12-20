@@ -17,6 +17,26 @@ Or grab the `.dmg` from [Releases](https://github.com/perfect-things/onestage/re
 OneStage is self-signed, not notarized: the first launch of a downloaded copy needs
 **System Settings › Privacy & Security › Open Anyway** (Homebrew installs skip this).
 
+## Command line
+
+The app's binary is also a command-line tool for scripts, Shortcuts and other apps. Homebrew puts it on
+your `PATH` as `onestage`; with the `.dmg`, link it once:
+
+```sh
+sudo ln -sf /Applications/OneStage.app/Contents/MacOS/OneStage /usr/local/bin/onestage
+```
+
+```sh
+onestage list                 # every window and group: id, * if active, group's windows, app, title
+onestage activate 1234        # show a window (with its group)
+onestage group 1234 5678      # side by side, the first on the left
+onestage find mail --json     # the best match, as JSON
+onestage help                 # all commands
+```
+
+It talks to the running app over a socket in `~/Library/Application Support/OneStage/`, one JSON line each way:
+`{"command": "activate", "args": ["1234"]}`. See [docs/cli.md](docs/cli.md).
+
 ## Build
 
 ```sh

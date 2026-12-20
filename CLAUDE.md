@@ -177,7 +177,12 @@ swift test                # unit tests (OneStageCoreTests, Swift Testing)
   `toggleFullSize`), never `pairs`/`stripOrder`/`manualOrder` alone, and returns an error where a gesture would do
   nothing. A group is addressed by either window's ID. Focus next/previous walks down the sidebar (`SidebarWalk`, with
   `walkCursor` for an active window without a tile); reorder and Move up/down switch to the Manual order (the user's
-  calls). No front end yet: the socket/CLI comes next.
+  calls).
+- CLI (`CLI/OneStageCLI`, `App/CommandServer`, `Commands/CommandWire`): the app's binary is the CLI. `main.swift` hands a
+  command line with a command, `help` or `--version` to `OneStageCLI` before AppKit starts; no arguments or the app's own
+  flags (`--dump-windows`) run the app. The app listens on `~/Library/Application Support/OneStage/OneStage.sock` (0600),
+  one JSON line each way per connection, snake_case keys. Usage errors are answered without the app. The cask links the
+  binary as `onestage`. Reference: `docs/cli.md`.
 - "Manual" order (`Windows/ManualOrder`, pure and tested): the user's own order, kept apart from `stripOrder` and saved in
   UserDefaults (`manualOrder.v1`). Every window has a place, the active ones too, so switching never changes the order. An
   app keeps one place after its last window is gone, since window IDs don't survive a relaunch. A pair's windows are

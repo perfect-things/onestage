@@ -18,6 +18,8 @@ cask "onestage" do
   depends_on macos: :golden_gate
 
   app "OneStage.app"
+  # The app's binary is also its CLI (`onestage list`, `onestage help`).
+  binary "#{appdir}/OneStage.app/Contents/MacOS/OneStage", target: "onestage"
 
   # Self-signed, not notarized: strip the quarantine flag so Gatekeeper doesn't block launch.
   postflight_steps do

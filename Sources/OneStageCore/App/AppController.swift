@@ -9,6 +9,11 @@ final class AppController: NSObject, NSApplicationDelegate {
     private lazy var gate = GateController { [weak self] in self?.manager.start(); self?.rebuildMenu() }
     private var statusItem: NSStatusItem?
     private var sigterm: DispatchSourceSignal?
+    /// The CLI's socket (`onestage <command>`).
+    private lazy var commandServer = CommandServer { [weak self] request in
+        guard let self else { return .failure(CommandError("OneStage is quitting.")) }
+        return await self.manager.perform(request)
+    }
     /// The registered full-size shortcut and its hot-key id.
     private var fullSizeHotKey: (combo: HotKeyCombo, id: UInt32?)?
 
@@ -25,6 +30,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private func launch() {
+        commandServer.start()
         DistributedNotificationCenter.default().addObserver(forName: SingleInstance.showSettings, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.settingsWindow.show() }
         }
@@ -42,7 +48,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         signal(SIGTERM, SIG_IGN)
         let term = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
         term.setEventHandler { [weak self] in
-            MainActor.assumeIsolated { self?.manager.stop() }
+            MainActor.assumeIsolated { self?.commandServer.stop(); self?.manager.stop() }
             exit(0)
         }
         term.resume()
@@ -59,6 +65,7 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     /// Put back the windows OneStage hid or minimized.
     func applicationWillTerminate(_ notification: Notification) {
+        commandServer.stop()
         manager.stop()
     }
 
