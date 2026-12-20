@@ -12,6 +12,7 @@ Link it rather than copying it: a copy fails its signature check.
 ## Commands
 
 ```
+onestage palette                   Opens the palette to search windows and commands; again, closes it.
 onestage list                      Every window and group in the sidebar's order, the active ones included.
 onestage find <query>              The window or group best matching a text, by title or app.
 onestage activate <window>         Shows a window, with its group.

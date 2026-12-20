@@ -186,6 +186,14 @@ swift test                # unit tests (OneStageCoreTests, Swift Testing)
   over): any command in `CommandRegistry.shortcuttable` (palette commands that need nothing picked) can have a global
   shortcut; a press runs it through `perform` and beeps on an error. Wicher's `HotKeyCenter` (Carbon
   `RegisterEventHotKey`) and `ShortcutRecorder`, in `Shortcuts/`; a chord another command uses is refused.
+  A default added in a later version reaches existing settings once (`shortcutDefaultsGiven`); a removed one stays removed.
+- Command palette (`UI/CommandPalette`, items in `Commands/PaletteItems`, tested): the `palette` command (default ⌃⌥P,
+  the menu-bar item, `onestage palette`; again closes it). A non-activating panel, like Spotlight, so the window you
+  were in keeps the keyboard when it closes; a click elsewhere closes it. Windows then commands with no query, fuzzy
+  matched together with one. A command with `defaultTarget == .ask` (Group With…) lists windows to pick, under a
+  heading with a back button, and so does its shortcut. `activate` isn't listed (the palette lists the windows); as "Find
+  Window…" its shortcut opens a list of only the windows. Esc goes back, then closes. The panel's view is clipped to
+  its rounded shape, or the square window's corners show.
 - "Manual" order (`Windows/ManualOrder`, pure and tested): the user's own order, kept apart from `stripOrder` and saved in
   UserDefaults (`manualOrder.v1`). Every window has a place, the active ones too, so switching never changes the order. An
   app keeps one place after its last window is gone, since window IDs don't survive a relaunch. A pair's windows are

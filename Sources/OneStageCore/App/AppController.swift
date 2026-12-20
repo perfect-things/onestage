@@ -86,6 +86,11 @@ final class AppController: NSObject, NSApplicationDelegate {
         for (name, combo) in wanted where hotKeys[name] == nil {
             let id = HotKeyCenter.shared.register(combo) { [weak self] pressed in
                 guard pressed, let self else { return }
+                // One that needs a window picked opens the palette's list.
+                if let spec = CommandRegistry.spec(named: name), spec.defaultTarget == .ask {
+                    self.manager.palette.show(picking: spec)
+                    return
+                }
                 Task {
                     if case .failure(let e) = await self.manager.perform(CommandRequest(name: name)) {
                         perfLog.notice("shortcut for \(name, privacy: .public): \(e.message, privacy: .public)")
@@ -146,6 +151,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func rebuildMenu() {
         let menu = NSMenu()
         menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
+        menu.addItem(withTitle: "Command Palette…", action: #selector(openPalette), keyEquivalent: "").target = self
         menu.addItem(withTitle: manager.isRunning ? "Pause" : "Resume", action: #selector(togglePause), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit OneStage", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -155,6 +161,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     @objc private func openSettings() { settingsWindow.show() }
+    @objc private func openPalette() { manager.palette.show() }
 
     @objc private func togglePause() {
         if manager.isRunning { manager.stop() } else { gate.evaluate() }

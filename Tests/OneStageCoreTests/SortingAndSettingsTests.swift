@@ -148,7 +148,7 @@ struct W: SortableWindow {
 struct ShortcutSettingsTests {
     @Test func fullSizeHasItsShortcutByDefaultAndShortcutsSurviveARoundTrip() throws {
         var s = Settings()
-        #expect(s.shortcuts == ["fullSize": .fullSizeDefault])
+        #expect(s.shortcuts == ["fullSize": .fullSizeDefault, "palette": .paletteDefault])
         #expect(HotKeyCombo.fullSizeDefault.displayString == "⌃⌥↩")
         s.shortcuts["focusNext"] = HotKeyCombo(keyCode: 3, carbonModifiers: 256)   // ⌘F
         s.shortcuts["fullSize"] = nil
@@ -156,10 +156,20 @@ struct ShortcutSettingsTests {
         #expect(back.shortcuts == s.shortcuts)
     }
 
+    @Test func aRemovedDefaultStaysRemovedAndANewOneArrives() throws {
+        var s = Settings()
+        s.shortcuts["palette"] = nil
+        let back = try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(s))
+        #expect(back.shortcuts["palette"] == nil && back.shortcuts["fullSize"] == .fullSizeDefault)
+        // Saved by 0.2.x: shortcuts without the palette, and no record of defaults given.
+        let older = #"{"shortcuts": {"fullSize": {"keyCode": 36, "carbonModifiers": 6144}}}"#
+        #expect(try JSONDecoder().decode(Settings.self, from: Data(older.utf8)).shortcuts["palette"] == .paletteDefault)
+    }
+
     @Test func theOldFullSizeSettingIsCarriedOver() throws {
         let old = #"{"fullSizeShortcut": {"keyCode": 3, "carbonModifiers": 256}, "groupGap": 12}"#
         let back = try JSONDecoder().decode(Settings.self, from: Data(old.utf8))
-        #expect(back.shortcuts == ["fullSize": HotKeyCombo(keyCode: 3, carbonModifiers: 256)] && back.groupGap == 12)
+        #expect(back.shortcuts == ["fullSize": HotKeyCombo(keyCode: 3, carbonModifiers: 256), "palette": .paletteDefault] && back.groupGap == 12)
     }
 
     @Test func aPlainKeyIsRefused() {
@@ -167,9 +177,10 @@ struct ShortcutSettingsTests {
         #expect(HotKeyCombo.fullSizeDefault.problem == nil)
     }
 
-    @Test func everyShortcuttableCommandNeedsNothingPicked() {
+    @Test func shortcutsCoverThePaletteAndItsCommands() {
         let names = CommandRegistry.shortcuttable.map(\.name)
-        #expect(names.contains("fullSize") && names.contains("focusNext"))
-        #expect(!names.contains("activate") && !names.contains("group") && !names.contains("list") && !names.contains("find"))
+        #expect(names.contains("fullSize") && names.contains("focusNext") && names.contains("palette"))
+        #expect(names.contains("activate") && names.contains("group"))   // they open the palette's list
+        #expect(!names.contains("list") && !names.contains("find") && !names.contains("reorder"))
     }
 }

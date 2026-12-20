@@ -36,6 +36,8 @@ final class WindowManager {
     /// Where the active window counts as being in the sidebar when it has no tile, for "Focus next /
     /// previous" (`SidebarWalk`).
     var walkCursor: Int?
+    /// The command palette (`palette` command, its shortcut, the menu-bar item).
+    lazy var palette = CommandPalette(manager: self)
     /// The app of the window that was active last; still known once that window is closed.
     var activePID: pid_t?
     /// The window groups, active or in the sidebar.

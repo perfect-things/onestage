@@ -10,6 +10,10 @@ extension WindowManager {
         case .success(let c): command = c
         case .failure(let e): return .failure(e)
         }
+        if command.spec.name == "palette" {   // its shortcut pressed again closes it
+            if palette.isOpen { palette.close() } else { palette.show() }
+            return .success(.done)
+        }
         guard running else { return .failure(CommandError("OneStage is paused.")) }
         guard drag == nil else { return .failure(CommandError("A window is being dragged.")) }
         landPendingSwitch()

@@ -17,6 +17,11 @@ Or grab the `.dmg` from [Releases](https://github.com/perfect-things/onestage/re
 OneStage is self-signed, not notarized: the first launch of a downloaded copy needs
 **System Settings › Privacy & Security › Open Anyway** (Homebrew installs skip this).
 
+## Command palette
+
+Press ⌃⌥P (or choose Command Palette… in the menu-bar menu) to search your windows and OneStage's commands; Enter runs
+the selected one. Every command can also have its own shortcut in Settings › Shortcuts.
+
 ## Command line
 
 The app's binary is also a command-line tool for scripts, Shortcuts and other apps. Homebrew puts it on

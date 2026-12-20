@@ -77,7 +77,12 @@ public struct Settings: Codable, Equatable, Sendable {
     /// Space between the two windows of a group.
     public var groupGap: Double = 8
     /// Global shortcuts by command name (`CommandRegistry`). Only assigned ones are listed.
-    public var shortcuts: [String: HotKeyCombo] = ["fullSize": .fullSizeDefault]
+    public var shortcuts: [String: HotKeyCombo] = Settings.defaultShortcuts
+    /// Commands whose default shortcut has been given already, so one the user removed stays removed
+    /// and a default added in a later version still arrives.
+    public var shortcutDefaultsGiven: Set<String> = Set(Settings.defaultShortcuts.keys)
+
+    public static let defaultShortcuts: [String: HotKeyCombo] = ["fullSize": .fullSizeDefault, "palette": .paletteDefault]
 
     public init() {}
 
@@ -118,11 +123,22 @@ public struct Settings: Codable, Equatable, Sendable {
         keepMainWindowMaximised = (try? c.decode(Bool.self, forKey: .keepMainWindowMaximised)) ?? d.keepMainWindowMaximised
         switchToRecentWindow = (try? c.decode(Bool.self, forKey: .switchToRecentWindow)) ?? d.switchToRecentWindow
         groupGap = (try? c.decode(Double.self, forKey: .groupGap)) ?? d.groupGap
+        var given = (try? c.decode(Set<String>.self, forKey: .shortcutDefaultsGiven)) ?? []
         if let saved = try? c.decode([String: HotKeyCombo].self, forKey: .shortcuts) {
             shortcuts = saved
+            given.formUnion(saved.keys)
+            if given.isEmpty { given = ["fullSize"] }   // saved before this was kept: full size's came with them
         } else if let old = try? decoder.container(keyedBy: OldKeys.self).decode(HotKeyCombo.self, forKey: .fullSizeShortcut) {
             shortcuts = ["fullSize": old]
+            given = ["fullSize"]
+        } else {
+            given = []
+            shortcuts = [:]
         }
+        for (name, combo) in Self.defaultShortcuts where !given.contains(name) && !shortcuts.values.contains(combo) {
+            shortcuts[name] = combo
+        }
+        shortcutDefaultsGiven = given.union(Self.defaultShortcuts.keys)
     }
 }
 

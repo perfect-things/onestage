@@ -11,6 +11,9 @@ public struct HotKeyCombo: Codable, Equatable, Sendable {
         self.carbonModifiers = carbonModifiers
     }
 
+    /// Default for the command palette: Control-Option-P. (⌃⌥Space is the system's next input source.)
+    public static let paletteDefault = HotKeyCombo(keyCode: UInt32(kVK_ANSI_P), carbonModifiers: UInt32(controlKey | optionKey))
+
     /// Default full-size toggle: Control-Option-Return.
     public static let fullSizeDefault = HotKeyCombo(keyCode: UInt32(kVK_Return), carbonModifiers: UInt32(controlKey | optionKey))
 

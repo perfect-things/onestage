@@ -331,6 +331,7 @@ struct ShortcutsPane: View {
     @Bindable var store: SettingsStore
 
     private static let groups: [(title: String, names: [String])] = [
+        ("Palette", ["palette", "activate", "group"]),
         ("Switching", ["focusNext", "focusPrevious", "focusLeft", "focusRight"]),
         ("Groups", ["fullSize", "zoomIn", "zoomOut", "moveLeft", "moveRight", "ungroup"]),
         ("Sidebar", ["moveUp", "moveDown"]),

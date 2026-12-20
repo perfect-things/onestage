@@ -38,12 +38,16 @@ enum CommandRegistry {
     private static let optionalWindow = ArgumentSpec(name: "window", kind: .window, optional: true)
 
     static let all: [CommandSpec] = [
+        CommandSpec(name: "palette", title: "Show Command Palette",
+                    summary: "Opens the palette to search windows and commands; again, closes it.", palette: false),
         CommandSpec(name: "list", title: "List Windows",
                     summary: "Every window and group in the sidebar's order, the active ones included.", palette: false),
         CommandSpec(name: "find", title: "Find…", summary: "The window or group best matching a text, by title or app.",
-                    arguments: [ArgumentSpec(name: "query", kind: .text)]),
-        CommandSpec(name: "activate", title: "Activate…", summary: "Shows a window, with its group.",
-                    arguments: [window], defaultTarget: .ask),
+                    arguments: [ArgumentSpec(name: "query", kind: .text)], palette: false),
+        // Not listed in the palette, which lists the windows anyway; its shortcut opens a list of only
+        // the windows.
+        CommandSpec(name: "activate", title: "Find Window…", summary: "Shows a window, with its group.",
+                    arguments: [window], defaultTarget: .ask, palette: false),
         CommandSpec(name: "group", title: "Group With…",
                     summary: "Puts two single windows side by side, the first on the left.",
                     arguments: [window, ArgumentSpec(name: "other", kind: .window)], defaultTarget: .ask),
@@ -74,8 +78,12 @@ enum CommandRegistry {
         CommandSpec(name: "moveRight", title: "Move Right", summary: "Puts the focused window of the active group on the right."),
     ]
 
-    /// Commands a global shortcut can run: palette commands that need nothing picked first.
-    static var shortcuttable: [CommandSpec] { all.filter { $0.palette && $0.defaultTarget != .ask && $0.arguments.allSatisfy(\.optional) } }
+    /// Commands a global shortcut can run: palette commands that need nothing picked (a shortcut for
+    /// one that does, such as Group With…, opens the palette's list to pick from), and the palette itself.
+    static var shortcuttable: [CommandSpec] {
+        all.filter { ($0.palette || $0.name == "palette" || $0.name == "activate") && $0.name != "find"
+            && ($0.defaultTarget == .ask || $0.arguments.allSatisfy(\.optional)) }
+    }
 
     static func spec(named name: String) -> CommandSpec? { all.first { $0.name.lowercased() == name.lowercased() } }
 
