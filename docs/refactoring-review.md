@@ -30,31 +30,32 @@ Switching must take about 70 ms from click to visible. Nothing below was changed
 
 - **Done: saving the put-away record on the click path.** Each switch changed it several times, and each change
   encoded JSON and wrote to UserDefaults synchronously. It is now written at most once per run-loop turn.
-- Open: `showsPictureInPicture` copies the whole on-screen window list for every window put away by hiding its
-  app, including the put-away inside an animated switch. It is now asked last, so it no longer runs for windows the
-  other rules already decide. If a profile shows it, read the list once per pass and pass it down.
-- Open: `targetFrame` recomputes the whole layout (reading `NSScreen`) on every call and writes it to `layout` as a
-  side effect. Cheap, but surprising: compute the layout once per pass.
+- **Done: the picture-in-picture check** copied the whole on-screen window list for every window put away by
+  hiding its app, including inside an animated switch. It is asked last, and `PictureInPicture` reads the list once
+  per run-loop turn.
+- **Done: `targetFrame` no longer recomputes the layout** as a side effect. `updateLayout()` runs in `placeActive`
+  (every switch and relayout) and in `reconcile` (so a Dock or menu bar size change is still caught).
 - Open: AX reads run on the main thread with 0.25–0.5 s timeouts. A hung app can hold up the sidebar that long.
   If it shows up in practice, move rescans (not the click path) off the main thread; see the KiwiDesk review.
-- Open: the `AppIcons` cache is keyed by process ID and never cleared, so a reused process ID would show the wrong
-  icon. Clear an entry when its app terminates.
+- **Done: the `AppIcons` cache** drops an app's entry when it quits, so a reused process ID can't show the wrong
+  icon.
 
 ## Usability
 
-- Paused looks the same as running: only the menu item says "Resume". Show it in the menu-bar icon (a dimmed or
-  slashed symbol).
-- With the menu-bar icon hidden, the only way to Settings is to open the app again. Settings says so, but a
-  keyboard shortcut would help; it belongs to the command palette task.
-- The gate window is the only onboarding. Once running, nothing explains clicking the desktop to fold, dragging
-  tiles to group, or the split button. A short "How it works" section in About (or a first-run tip) would cover it.
-- Settings has grown to 16 options. The "Simplify Settings" TODO item should look at "Show the active window",
+- **Done: paused shows** as a dimmed menu-bar icon.
+- Open: with the menu-bar icon hidden, the only way to Settings is to open the app again. Settings says so; a
+  shortcut belongs to the command palette task.
+- **Done: "How it works"** in About explains switching, folding, groups, the split button, full size and dragging
+  a window out. A first-run tip could point there.
+- Open: Settings has grown to 17 options. The "Simplify Settings" TODO item should look at "Show the active window",
   "Switch to the most recent window" and the margins first, which overlap the most.
-- The other-window-manager warning lists Swish, which only acts on gestures: worth a softer wording for such apps.
+- **Done: the other-window-manager warning** says that tools that only move windows when used (Swish, Rectangle,
+  Magnet…) work alongside OneStage, and keeps the stronger wording for tiling managers (Amethyst, AeroSpace, yabai,
+  OmniWM, KiwiDesk).
 
 ## How it was checked
 
-All 72 unit tests pass (10 new ones for `WindowRules`, `PutAwayLedger`), and the app builds and launches. The
+All unit tests pass (76 after the follow-ups), and the app builds and launches. The
 refactor changes no timing on purpose: the same functions run in the same order. Switch times were not compared
 with a baseline, because none had been logged; measure with `log stream --predicate 'subsystem == "dev.onestage"'`
 while clicking tiles (look for `on screen after`).

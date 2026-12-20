@@ -11,6 +11,9 @@ enum OtherWindowManagers {
         var bundleIDs: [String] = []
         /// Matched against process names, for command-line ones without an app bundle.
         var process: String?
+        /// Moves windows only when the user asks (a shortcut, a gesture, a drag to an edge), as
+        /// opposed to a tiling manager that arranges every window by itself.
+        var onDemand = true
     }
 
     static let known: [Known] = [
@@ -22,11 +25,11 @@ enum OtherWindowManagers {
         Known(name: "Divvy", bundleIDs: ["com.mizage.Divvy", "com.mizage.direct.Divvy"]),
         Known(name: "Loop", bundleIDs: ["com.MrKai77.Loop"]),
         Known(name: "Swish", bundleIDs: ["co.highlyopinionated.swish"]),
-        Known(name: "Amethyst", bundleIDs: ["com.amethyst.Amethyst"]),
-        Known(name: "AeroSpace", bundleIDs: ["bobko.aerospace"]),
-        Known(name: "OmniWM", bundleIDs: ["com.barut.OmniWM"]),
-        Known(name: "KiwiDesk", bundleIDs: ["com.kiwicanopy.kiwidesk", "org.kiwidesk.KiwiDesk"]),
-        Known(name: "yabai", process: "yabai"),
+        Known(name: "Amethyst", bundleIDs: ["com.amethyst.Amethyst"], onDemand: false),
+        Known(name: "AeroSpace", bundleIDs: ["bobko.aerospace"], onDemand: false),
+        Known(name: "OmniWM", bundleIDs: ["com.barut.OmniWM"], onDemand: false),
+        Known(name: "KiwiDesk", bundleIDs: ["com.kiwicanopy.kiwidesk", "org.kiwidesk.KiwiDesk"], onDemand: false),
+        Known(name: "yabai", process: "yabai", onDemand: false),
     ]
 
     private static let ignoredKey = "ignoredWindowManagers"
@@ -35,6 +38,11 @@ enum OtherWindowManagers {
     static var ignored: Set<String> {
         get { Set(UserDefaults.standard.stringArray(forKey: ignoredKey) ?? []) }
         set { UserDefaults.standard.set(newValue.sorted(), forKey: ignoredKey) }
+    }
+
+    /// Whether every one of `names` only moves windows when asked.
+    static func allOnDemand(_ names: [String]) -> Bool {
+        names.allSatisfy { name in known.first { $0.name == name }?.onDemand ?? false }
     }
 
     /// Known window managers running now, minus the ignored ones.

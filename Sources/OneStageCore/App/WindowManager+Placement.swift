@@ -12,7 +12,7 @@ extension WindowManager {
     func relayout() {
         guard running, drag == nil else { return }
         if settingsRelease != nil {
-            layout = LayoutEngine.layout(screen: ScreenGeometry.usableArea, display: ScreenGeometry.displayArea, settings: store.settings)
+            updateLayout()
             relayoutSidebar()
             return
         }
@@ -76,6 +76,7 @@ extension WindowManager {
             tracker.setKnownFrame(id, live)
             return
         }
+        updateLayout()   // the Dock or the menu bar may have changed size since
         let target = targetFrame(for: w)
         switch WindowRules.frameVerdict(live: live, target: target, check: check, delays: Self.checkDelays,
                                         inPair: pairs.pair(of: id) != nil, widthSlack: Self.widthSlack) {
@@ -97,13 +98,18 @@ extension WindowManager {
         }
     }
 
+    /// The sidebar and the main area for the screen and settings as they are now.
+    func updateLayout() {
+        layout = LayoutEngine.layout(screen: ScreenGeometry.usableArea, display: ScreenGeometry.displayArea, settings: store.settings)
+    }
+
     /// Where `w` goes in the content area: filling it, or (with "Keep maximised" off) its own
     /// frame moved or shrunk just enough to fit.
     ///
-    /// A window of a pair fills its half whatever the setting.
+    /// A window of a pair fills its half whatever the setting. Reads `layout`, as `placeActive`
+    /// (every switch and relayout) or `reconcile` last computed it.
     func targetFrame(for w: ManagedWindow) -> CGRect {
         let s = store.settings
-        layout = LayoutEngine.layout(screen: ScreenGeometry.usableArea, display: ScreenGeometry.displayArea, settings: s)
         if w.windowID == fullSizeID, drag == nil, preview.isEmpty, pairs.pair(of: w.windowID) != nil {
             return LayoutEngine.windowFrame(content: layout.content, windowSize: w.knownFrame?.size ?? layout.content.size, resizable: w.isResizable)
         }
@@ -123,7 +129,7 @@ extension WindowManager {
 
     /// Places the active window from its cached frame; no AX read on the hot path.
     func placeActive() {
-        layout = LayoutEngine.layout(screen: ScreenGeometry.usableArea, display: ScreenGeometry.displayArea, settings: store.settings)
+        updateLayout()
         for id in activeIDs {
             guard let w = tracker.windows[id] else { continue }
             let target = targetFrame(for: w)

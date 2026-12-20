@@ -351,6 +351,7 @@ struct AboutPane: View {
             .buttonStyle(.bordered)
             .help(Self.repository.absoluteString)
             .padding(.top, 12)
+            howItWorks.padding(.top, 20)
             Spacer()
             Spacer()
         }
@@ -358,6 +359,26 @@ struct AboutPane: View {
     }
 
     static let repository = URL(string: "https://github.com/perfect-things/onestage")!
+
+    /// What isn't visible on screen: the gestures OneStage understands.
+    private var howItWorks: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("How it works").font(.headline)
+            ForEach(tips, id: \.self) { tip in
+                Label { Text(tip).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "circle.fill").font(.system(size: 4)) }
+            }
+        }
+        .foregroundStyle(.secondary)
+        .frame(maxWidth: 380, alignment: .leading)
+    }
+
+    private var tips: [String] { [
+        "Click a window in the sidebar to switch to it.",
+        "Click the desktop, or the sidebar's empty space, to put the active window away; click again to bring it back.",
+        "Drag a window from the sidebar onto the main window, or onto another one in the sidebar, to show two side by side. The button between them splits them again.",
+        "Press \(model.store.settings.fullSizeShortcut.displayString) to give the focused window of a pair the whole main area, and again to go back.",
+        "Drag a window by its title bar into the sidebar to put it away, or out of a pair.",
+    ] }
 
     /// The GitHub mark (Octicons `mark-github`, MIT) as a template image, as in Wicher.
     static let githubMark: NSImage = {

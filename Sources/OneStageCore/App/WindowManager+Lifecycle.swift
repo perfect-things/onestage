@@ -28,14 +28,7 @@ extension WindowManager {
             showsPictureInPicture: { Self.showsPictureInPicture(w.pid) })
     }
 
-    static func showsPictureInPicture(_ pid: pid_t) -> Bool {
-        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-        return list.contains { w in
-            guard w[kCGWindowOwnerPID as String] as? pid_t == pid, let layer = w[kCGWindowLayer as String] as? Int,
-                  let bounds = w[kCGWindowBounds as String] as? NSDictionary, let frame = CGRect(dictionaryRepresentation: bounds) else { return false }
-            return WindowFilter.isPictureInPicture(layer: layer, size: frame.size, alpha: w[kCGWindowAlpha as String] as? Double ?? 1)
-        }
-    }
+    static func showsPictureInPicture(_ pid: pid_t) -> Bool { PictureInPicture.pids().contains(pid) }
 
     /// Puts away visible windows of the active windows' apps that aren't active themselves.
     func putAwaySiblings() {

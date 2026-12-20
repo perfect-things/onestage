@@ -132,6 +132,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit OneStage", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         statusItem?.menu = menu
+        // Paused (or held at a gate) shows as a dimmed icon.
+        statusItem?.button?.appearsDisabled = !manager.isRunning
     }
 
     @objc private func openSettings() { settingsWindow.show() }

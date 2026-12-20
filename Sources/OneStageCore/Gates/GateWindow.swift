@@ -120,7 +120,10 @@ struct GateView: View {
         VStack(alignment: .leading, spacing: 14) {
             Label(names.count == 1 ? "\(names[0]) is running" : "Other window managers are running", systemImage: "exclamationmark.triangle")
                 .font(.title2.bold())
-            Text("\(ListFormatter.localizedString(byJoining: names)) also \(names.count == 1 ? "moves" : "move") windows, and would fight OneStage over where the active window goes. Quit \(names.count == 1 ? "it" : "them") to use OneStage on its own; OneStage carries on as soon as \(names.count == 1 ? "it quits" : "they quit").")
+            let list = ListFormatter.localizedString(byJoining: names), one = names.count == 1
+            Text(OtherWindowManagers.allOnDemand(names)
+                 ? "\(list) \(one ? "moves" : "move") windows when you use \(one ? "it" : "them"). That works alongside OneStage, but a window \(one ? "it moves" : "they move") out of the main area is put back there, unless Keep maximised is off."
+                 : "\(list) \(one ? "arranges" : "arrange") windows by \(one ? "itself" : "themselves"), and would fight OneStage over where the active window goes. Quit \(one ? "it" : "them") to use OneStage on its own; OneStage carries on as soon as \(one ? "it quits" : "they quit").")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
