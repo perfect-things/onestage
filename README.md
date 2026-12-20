@@ -19,3 +19,7 @@ On first launch OneStage asks for two permissions:
 - **Screen Recording:** for thumbnails.
 
 Then relaunch it from its window.
+
+## License
+
+[GPL-3.0-or-later](LICENSE)
