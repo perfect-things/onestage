@@ -1,16 +1,6 @@
 # TODO
 
-- [x] preparation for publishing repo & package (folder rename left: `window-one` keeps the session history):
-	- ideate a better app name. (if nothing better comes up, maybe `slide-deck-wm`?)
-	- rename the app, folder, and any references in the app, code & docs
-	- create a github repo & push
-	- verify the github workflows for publishing
-	- prepare the homebrew tap (update https://github.com/perfect-things/homebrew-tap)
-	- publish & release
 
-- [x] optimization & improvements (findings: `docs/kiwidesk-review.md`) - check this repo and see if we can borrow any improvements: https://github.com/KiwiCanopy/KiwiDesk
-
-- [x] Refactoring (findings and what's left: `docs/refactoring-review.md`): review the app against performance, usability and architecture, and see if we can improve the code quality & health, make it modular, reusable, etc.
 
 - [ ] add a way to toggle a "full-size" mode for a focused window that is inside a split group which would temporarily make it take the whole space (leaving the other window behind it). - consider whether it's better to do this one before or after the `API & command palette` task (below) is implemented.
 
