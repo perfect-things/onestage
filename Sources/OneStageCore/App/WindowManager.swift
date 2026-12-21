@@ -110,6 +110,10 @@ final class WindowManager {
     /// The window the user just clicked and when. For a moment afterwards the previous app is
     /// still frontmost and its focus notifications must not switch back.
     var clicked: (id: UInt32, at: ContinuousClock.Instant)?
+    /// Looks at the focus again once the grace is over (`recheckFocus`).
+    var focusRecheck: Task<Void, Never>?
+    /// The `clicked` time of the last switch whose app did come to the front (`finishSwitch`).
+    var landedClick: ContinuousClock.Instant?
 
     init(store: SettingsStore) {
         self.store = store

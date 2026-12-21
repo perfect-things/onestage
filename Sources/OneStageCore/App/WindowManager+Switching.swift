@@ -214,8 +214,9 @@ extension WindowManager {
         guard running, drag == nil, id != activeID else { return }
         // During an animated switch the outgoing app is hidden before the target is shown, so
         // macOS briefly focuses something else (often Finder): ignore it until the switch lands.
-        if graceLeft(for: id) != nil {
+        if let left = graceLeft(for: id) {
             perfLog.notice("ignored stale focus report right after a click")
+            recheckFocus(after: left)
             return
         }
         // The other window of the active pair: only the focus moves.
@@ -238,6 +239,22 @@ extension WindowManager {
         showPartner(of: id)
         finishSwitch(to: id, outgoing: outgoing, started: t0)
         perfLog.notice("focus switch: \((ContinuousClock.now - t0).ms) ms")
+    }
+
+    /// A report ignored during the grace can have been the user's: ⌘Tab into a pair and straight out
+    /// again lands within it, and nothing reports that focus again. Once the grace is over, whatever
+    /// really has the focus counts.
+    func recheckFocus(after delay: Duration) {
+        focusRecheck?.cancel()
+        focusRecheck = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled, let self, running, drag == nil, activeID != nil,
+                  // A slow click whose app never came to the front: the old app's focus isn't the user's choice.
+                  let click = clicked?.at, landedClick == click,
+                  let id = tracker.focusedWindowID(), !activeIDs.contains(id) else { return }
+            perfLog.notice("focus moved on during the grace: \(id)")
+            focused(id)   // still in a (newer) grace: it waits for that one
+        }
     }
 
     static func justLaunched(_ pid: pid_t) -> Bool {
@@ -310,6 +327,7 @@ extension WindowManager {
     func finishSwitch(to id: UInt32, outgoing: [UInt32], started: ContinuousClock.Instant) {
         placeActive()
         let targetPID = tracker.windows[id]?.pid
+        let click = clicked?.at
         Task {
             // Measure what the user sees: when the window is really on screen.
             for _ in 0..<100 {
@@ -325,7 +343,7 @@ extension WindowManager {
         Task {
             // Hiding the frontmost app hands focus to the next app in line (often Finder), so
             // wait until the clicked window's app has really become frontmost.
-            if let targetPID { await waitUntilFrontmost(targetPID) }
+            if let targetPID, await waitUntilFrontmost(targetPID) { landedClick = click }
             guard running else { return }
             guard drag == nil else { changedDuringDrag = true; return }
             for out in outgoing where !activeIDs.contains(out) {
@@ -361,13 +379,16 @@ extension WindowManager {
         return nil
     }
 
-    func waitUntilFrontmost(_ pid: pid_t) async {
+    /// - Returns: whether it did in time.
+    @discardableResult
+    func waitUntilFrontmost(_ pid: pid_t) async -> Bool {
         let deadline = ContinuousClock.now + Timings.frontmostWait
         while ContinuousClock.now < deadline {
-            if NSWorkspace.shared.frontmostApplication?.processIdentifier == pid { return }
+            if NSWorkspace.shared.frontmostApplication?.processIdentifier == pid { return true }
             try? await Task.sleep(for: .milliseconds(10))
         }
         perfLog.notice("app \(pid) never became frontmost")
+        return false
     }
 
     static func isOnScreen(_ id: UInt32) -> Bool {

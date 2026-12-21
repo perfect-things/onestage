@@ -59,6 +59,8 @@ swift test                # unit tests (OneStageCoreTests, Swift Testing)
     frontmost before hiding the outgoing app.
   - Right after a click, the previous app still posts focus notifications. They are ignored for
     0.7 s, or they would switch back.
+    One ignored that way may have been the user's (⌘Tab into a pair and straight out again: `showPartner` starts a
+    grace too), so `recheckFocus` looks at the real focus once it ends, if that switch's app did come to the front.
     A *new* window is reported only once, so it is never ignored: `newWindowFocused` takes it over at once if its app has
     no part in the switch. An app launched in the last 3 s wins even if the clicked window, shown half a second late,
     has taken the front again (`windowsChanged`).
