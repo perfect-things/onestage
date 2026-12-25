@@ -173,6 +173,7 @@ swift test                # unit tests (OneStageCoreTests, Swift Testing)
     of the active group takes the whole main area over its partner (`fullSizeID`, honoured by `targetFrame`). It ends
     when the focus leaves that window (`activeID`'s `didSet`), so switching away and back shows the pair side by side.
     Its picture isn't refreshed meanwhile (wrong shape for its half of the tile).
+  - Moving the focus inside a group needs `bringBack`: `refocus` doesn't activate the app, so a partner from another app stayed behind.
   - To drive it: `spikes` mode `drag` (`--path`, `--option`, `--clicks`, `--slip`, `--cmdtab`, `--shots`) with Ticker windows.
     It clicks whatever is on screen, so check that OneStage is running first.
 - Commands (`Commands/`, run by `WindowManager+Commands`): every command is defined once in `CommandRegistry` (name,

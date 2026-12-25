@@ -184,7 +184,7 @@ extension WindowManager {
         clicked = (id, .now)   // its app's focus reports are ours, not the user's
         activeID = id
         tracker.noteActivated(id)
-        w.refocus()
+        w.bringBack()   // activates its app too: the two windows are often from different apps
         if wasFullSize && fullSizeID == nil { placeActive() }
         return .success(.done)
     }

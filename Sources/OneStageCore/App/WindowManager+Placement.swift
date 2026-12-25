@@ -206,7 +206,7 @@ extension WindowManager {
         }
         fullSizeID = fullSizeID == id ? nil : id
         perfLog.notice("full size \(self.fullSizeID == nil ? "off" : "on", privacy: .public) for \(id)")
-        tracker.windows[id]?.refocus()   // on top of its partner
+        tracker.windows[id]?.bringBack()   // on top of its partner, whose app may be the frontmost one
         placeActive()
         // Electron apps apply a resize late: check, as after any correction.
         DispatchQueue.main.asyncAfter(deadline: .now() + Timings.frameChecks[0]) { [weak self] in
