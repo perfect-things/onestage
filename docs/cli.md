@@ -31,6 +31,9 @@ onestage moveUp                    Moves the active window or group up the sideb
 onestage moveDown                  Moves the active window or group down the sidebar. Switches to the Manual order.
 onestage moveLeft                  Puts the focused window of the active group on the left.
 onestage moveRight                 Puts the focused window of the active group on the right.
+onestage settings                  Opens OneStage's Settings.
+onestage pause                     Stops managing windows and restores the ones put away; again, resumes.
+onestage quit                      Restores the windows put away and quits OneStage.
 ```
 
 - **Windows** are window IDs from `onestage list`. A group has no ID of its own: either of its windows addresses it.
@@ -38,6 +41,9 @@ onestage moveRight                 Puts the focused window of the active group o
 - `reorder`, `moveUp` and `moveDown` switch the sidebar to the Manual order first, keeping the order as shown.
 - `zoomIn` on a window that isn't showing switches to its group first.
 - `focusNext` and `focusPrevious` walk down and up the sidebar, wrapping around.
+- `fullSize`, `zoomIn`, `zoomOut`, `moveLeft` and `moveRight` need "Keep maximised" on; with it off OneStage never moves or
+  resizes windows.
+- `settings`, `pause` and `quit` also work while OneStage is paused.
 - `onestage help <command>` shows one command; `onestage --version` needs no running app.
 
 ## Output

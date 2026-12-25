@@ -29,7 +29,7 @@ extension WindowManager {
 
     /// The active window was moved or resized (a drag, a resize, zoom, macOS tiling, the app).
     /// macOS can't reserve screen space, so the window goes back to the main area ("Keep
-    /// maximised"), or, with it off, the user's frame is remembered.
+    /// maximised"), or, with it off, stays there and its frame is remembered.
     ///
     /// The correction is immediate once the mouse is up. Some apps (Electron: VS Code, Fastmail)
     /// apply a resize asynchronously and can undo it, so it is then checked at growing intervals
@@ -43,6 +43,7 @@ extension WindowManager {
             // The user is dragging: drop any running checks and act once the mouse is released,
             // or, if the window moves without changing size, follow it (it may go to the sidebar).
             pendingChecks.removeValue(forKey: id)?.cancel()
+            pendingOrigins[id] = nil
             guard releaseWatch == nil else { return }
             let first = tracker.windows[id]?.liveFrame
             var resizing = false
@@ -72,8 +73,18 @@ extension WindowManager {
     func reconcile(_ id: UInt32, check: Int) {
         pendingChecks.removeValue(forKey: id)?.cancel()
         guard running, drag == nil, activeIDs.contains(id), let w = tracker.windows[id], let live = w.liveFrame?.integral else { return }
-        guard store.settings.keepMainWindowMaximised || pairs.pair(of: id) != nil else {
-            tracker.setKnownFrame(id, live)
+        guard placesWindows else {
+            // Left where it is, unless it is still on its way to where it was dropped.
+            guard let origin = pendingOrigins[id], !Self.isAt(origin, live), check < Self.checkDelays.count else {
+                pendingOrigins[id] = nil
+                tracker.setKnownFrame(id, live)
+                return
+            }
+            let item = DispatchWorkItem { [weak self] in self?.reconcile(id, check: check + 1) }
+            pendingChecks[id] = item
+            w.setOrigin(origin)
+            tracker.setKnownFrame(id, CGRect(origin: origin, size: live.size))
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.checkDelays[check], execute: item)
             return
         }
         updateLayout()   // the Dock or the menu bar may have changed size since
@@ -98,30 +109,33 @@ extension WindowManager {
         }
     }
 
+    /// Exact to the point: `straighten` moves a window by one on purpose.
+    static func isAt(_ origin: CGPoint, _ frame: CGRect) -> Bool {
+        abs(frame.minX - origin.x) < 0.5 && abs(frame.minY - origin.y) < 0.5
+    }
+
     /// The sidebar and the main area for the screen and settings as they are now.
     func updateLayout() {
         layout = LayoutEngine.layout(screen: ScreenGeometry.usableArea, display: ScreenGeometry.displayArea, settings: store.settings)
     }
 
-    /// Where `w` goes in the content area: filling it, or (with "Keep maximised" off) its own
-    /// frame moved or shrunk just enough to fit.
-    ///
-    /// A window of a pair fills its half whatever the setting. Reads `layout`, as `placeActive`
+    /// Where `w` goes: filling the content area, or its half of it in a pair. With "Keep maximised"
+    /// off, where it is already (or was just dropped). Reads `layout`, as `placeActive`
     /// (every switch and relayout) or `reconcile` last computed it.
     func targetFrame(for w: ManagedWindow) -> CGRect {
-        let s = store.settings
+        guard placesWindows else {
+            let own = w.knownFrame ?? w.liveFrame ?? layout.content
+            return CGRect(origin: pendingOrigins[w.windowID] ?? own.origin, size: own.size)
+        }
         if w.windowID == fullSizeID, drag == nil, preview.isEmpty, pairs.pair(of: w.windowID) != nil {
             return LayoutEngine.windowFrame(content: layout.content, windowSize: w.knownFrame?.size ?? layout.content.size, resizable: w.isResizable)
         }
         let slot = preview[w.windowID] ?? pairs.pair(of: w.windowID).map { .half($0.side(of: w.windowID)) }
         if let slot {
             let area = switch slot {
-            case .half(let side): LayoutEngine.half(of: layout.content, side, gap: s.groupGap)
+            case .half(let side): LayoutEngine.half(of: layout.content, side, gap: store.settings.groupGap)
             }
             return LayoutEngine.windowFrame(content: area, windowSize: w.knownFrame?.size ?? area.size, resizable: w.isResizable)
-        }
-        if !s.keepMainWindowMaximised, let known = soloFrames[w.windowID] ?? w.knownFrame {
-            return LayoutEngine.fit(known, into: layout.content, resizable: w.isResizable)
         }
         let size = w.knownFrame?.size ?? layout.content.size
         return LayoutEngine.windowFrame(content: layout.content, windowSize: size, resizable: w.isResizable)
@@ -130,10 +144,15 @@ extension WindowManager {
     /// Places the active window from its cached frame; no AX read on the hot path.
     func placeActive() {
         updateLayout()
+        guard placesWindows else {
+            fullSizeID = nil
+            for id in activeIDs { if let origin = pendingOrigins[id] { tracker.windows[id]?.setOrigin(origin) } }
+            return
+        }
+        pendingOrigins = [:]
         for id in activeIDs {
             guard let w = tracker.windows[id] else { continue }
             let target = targetFrame(for: w)
-            if pairs.pair(of: id) == nil { soloFrames[id] = nil }
             if w.knownFrame.map({ !Self.nearlyEqual($0.integral, target) }) ?? true {
                 slider.stop(id)
                 w.setFrame(target)
@@ -181,7 +200,7 @@ extension WindowManager {
     /// Gives the focused window of the active group the whole main area, over its partner, or puts
     /// it back beside it (the full-size shortcut). Switching away also puts it back.
     func toggleFullSize() {
-        guard running, drag == nil, let id = activeID, pairs.pair(of: id) != nil, tracker.windows[id] != nil else {
+        guard running, placesWindows, drag == nil, let id = activeID, pairs.pair(of: id) != nil, tracker.windows[id] != nil else {
             NSSound.beep()
             return
         }

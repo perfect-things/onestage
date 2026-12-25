@@ -36,6 +36,13 @@ struct PaletteItemsTests {
         #expect(PaletteItems.items("", mode: .pick(activate), entries: entries).map(\.id) == ["w2", "w3"])
     }
 
+    @Test func theAppsOwnCommandsAreListedAndPauseReadsResumeWhilePaused() {
+        func titles(paused: Bool) -> [String] { PaletteItems.items("", mode: .root, entries: [], paused: paused).map(\.title) }
+        #expect(titles(paused: false).suffix(3) == ["Settings…", "Pause", "Quit OneStage"])
+        #expect(titles(paused: true).suffix(3) == ["Settings…", "Resume", "Quit OneStage"])
+        #expect(PaletteItems.items("pause", mode: .root, entries: [], paused: true).first?.id == "cpause")
+    }
+
     @Test func theSelectionWraps() {
         #expect(PaletteItems.move(0, by: -1, count: 3) == 2)
         #expect(PaletteItems.move(2, by: 1, count: 3) == 0)

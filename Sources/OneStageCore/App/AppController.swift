@@ -30,6 +30,12 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private func launch() {
+        manager.appCommands = [
+            "settings": { [weak self] in self?.openSettings() },
+            "pause": { [weak self] in self?.togglePause() },
+            // A moment later, so the CLI gets its answer first.
+            "quit": { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { NSApp.terminate(nil) } },
+        ]
         commandServer.start()
         DistributedNotificationCenter.default().addObserver(forName: SingleInstance.showSettings, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.settingsWindow.show() }

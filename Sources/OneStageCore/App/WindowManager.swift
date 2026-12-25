@@ -56,8 +56,14 @@ final class WindowManager {
     var pictureRefresh: [UInt32: DispatchWorkItem] = [:]
     /// The width a window took when asked for a width (see `takesHalf`).
     var triedWidths: [UInt32: (asked: CGFloat, got: CGFloat)] = [:]
-    /// With "Keep maximised" off: a window's own frame from before it joined a pair.
-    var soloFrames: [UInt32: CGRect] = [:]
+    /// "Keep maximised". Off, OneStage never moves or resizes a window, in a pair or not, except to
+    /// where the user dropped it (`pendingOrigins`).
+    var placesWindows: Bool { store.settings.keepMainWindowMaximised }
+    /// With "Keep maximised" off: where windows are being sent until they are there: a dropped tile's
+    /// window to the drop, one dragged into the sidebar back to its place before the drag.
+    var pendingOrigins: [UInt32: CGPoint] = [:]
+    /// Commands that are the app's own (Settings, Pause, Quit), by name; `AppController` sets them.
+    var appCommands: [String: () -> Void] = [:]
     var layout = Layout(sidebar: nil, content: .zero)
     var running = false
     var pendingActiveSnapshot: DispatchWorkItem?
@@ -240,6 +246,7 @@ final class WindowManager {
         guard running else { return }
         cancelDrag()
         running = false
+        pendingOrigins = [:]
         dockBadges.stop()
         sidebar.setFrame(nil, vertical: true)
         let restore = putAwayLedger.takeAll()

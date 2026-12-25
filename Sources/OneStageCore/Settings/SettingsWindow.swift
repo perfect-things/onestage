@@ -309,7 +309,7 @@ struct MainWindowPane: View {
     var body: some View {
         SettingsForm {
             SettingsSection {
-                SettingToggle("Keep maximised", hint: "On: the active window fills the main area and goes back there after you move or resize it. Off: it keeps its own size and place, and is only moved or shrunk to clear the sidebar when you switch to it.", isOn: $store.settings.keepMainWindowMaximised)
+                SettingToggle("Keep maximised", hint: "On: the active window fills the main area and goes back there after you move or resize it. Off: OneStage never moves or resizes windows, grouped ones included; a window dragged out of the sidebar opens where you drop it.", isOn: $store.settings.keepMainWindowMaximised)
                 SettingToggle("Switch to the most recent window", hint: "When you close, minimize or hide the active window. Off: the main area stays empty until you pick or open a window.", isOn: $store.settings.switchToRecentWindow)
                 LabeledContent {
                     InsetsField(insets: $store.settings.mainMargins)
@@ -336,6 +336,7 @@ struct ShortcutsPane: View {
         ("Groups", ["fullSize", "zoomIn", "zoomOut", "moveLeft", "moveRight", "ungroup"]),
         ("Sidebar", ["moveUp", "moveDown"]),
         ("Windows", ["close"]),
+        ("OneStage", ["settings", "pause", "quit"]),
     ]
 
     var body: some View {

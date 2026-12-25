@@ -23,7 +23,7 @@ struct ArgumentSpec: Equatable, Sendable {
 struct CommandSpec: Equatable, Sendable {
     let name: String
     /// For the palette and help, e.g. "Focus Next".
-    let title: String
+    var title: String
     let summary: String
     var arguments: [ArgumentSpec] = []
     var defaultTarget: DefaultTarget = .none
@@ -76,6 +76,10 @@ enum CommandRegistry {
                     summary: "Moves the active window or group down the sidebar. Switches to the Manual order."),
         CommandSpec(name: "moveLeft", title: "Move Left", summary: "Puts the focused window of the active group on the left."),
         CommandSpec(name: "moveRight", title: "Move Right", summary: "Puts the focused window of the active group on the right."),
+        // The menu-bar menu's items; they also work while OneStage is paused.
+        CommandSpec(name: "settings", title: "Settings…", summary: "Opens OneStage's Settings."),
+        CommandSpec(name: "pause", title: "Pause", summary: "Stops managing windows and restores the ones put away; again, resumes."),
+        CommandSpec(name: "quit", title: "Quit OneStage", summary: "Restores the windows put away and quits OneStage."),
     ]
 
     /// Commands a global shortcut can run: palette commands that need nothing picked (a shortcut for

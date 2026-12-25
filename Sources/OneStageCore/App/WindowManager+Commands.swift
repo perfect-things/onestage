@@ -14,11 +14,18 @@ extension WindowManager {
             if palette.isOpen { palette.close() } else { palette.show() }
             return .success(.done)
         }
+        if let run = appCommands[command.spec.name] {
+            run()
+            return .success(.done)
+        }
         guard running else { return .failure(CommandError("OneStage is paused.")) }
         guard drag == nil else { return .failure(CommandError("A window is being dragged.")) }
         landPendingSwitch()
         for id in command.windows where tracker.windows[id] == nil {
             return .failure(CommandError("No window \(id). `list` shows the IDs."))
+        }
+        if !placesWindows, ["fullSize", "zoomIn", "zoomOut", "moveLeft", "moveRight"].contains(command.spec.name) {
+            return .failure(CommandError("\(command.spec.title) needs Keep maximised on: with it off, OneStage doesn't move or resize windows."))
         }
         let target = command.windows.first ?? activeID
         switch command.spec.name {

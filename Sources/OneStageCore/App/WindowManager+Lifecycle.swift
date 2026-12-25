@@ -184,15 +184,16 @@ extension WindowManager {
         }
     }
 
-    /// The window left over from the active pair has the main area to itself.
+    /// The window left over from the active pair has the main area to itself (and fills it, with "Keep maximised" on).
     func stay(_ id: UInt32) {
         activeID = id
-        soloFrames[id] = nil
         if let w = tracker.windows[id] {
-            let full = LayoutEngine.windowFrame(content: layout.content, windowSize: w.knownFrame?.size ?? layout.content.size, resizable: w.isResizable)
             slider.stop(id)
-            w.setFrame(full)
-            tracker.setKnownFrame(id, full)
+            if placesWindows {
+                let full = LayoutEngine.windowFrame(content: layout.content, windowSize: w.knownFrame?.size ?? layout.content.size, resizable: w.isResizable)
+                w.setFrame(full)
+                tracker.setKnownFrame(id, full)
+            }
             clicked = (id, .now)
             w.bringBack()
         }

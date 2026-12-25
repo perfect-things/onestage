@@ -26,6 +26,7 @@ final class CommandPalette {
     func show(picking spec: CommandSpec? = nil) {
         guard let manager else { return }
         model.entries = manager.entries()
+        model.paused = !manager.isRunning
         model.shortcuts = manager.store.settings.shortcuts
         model.icon = { [weak manager] id in manager?.tracker.windows[id].flatMap { AppIcons.icon(for: $0.pid) } }
         model.reset(mode: spec.map(PaletteMode.pick) ?? .root)
@@ -113,6 +114,7 @@ final class PaletteModel {
     private(set) var items: [PaletteItem] = []
     var selection = 0
     var entries: [WindowEntry] = []
+    var paused = false
     var shortcuts: [String: HotKeyCombo] = [:]
     @ObservationIgnored var icon: (UInt32) -> NSImage? = { _ in nil }
     @ObservationIgnored var onRun: (PaletteItem) -> Void = { _ in }
@@ -128,7 +130,7 @@ final class PaletteModel {
     }
 
     private func refresh() {
-        items = PaletteItems.items(query, mode: mode, entries: entries)
+        items = PaletteItems.items(query, mode: mode, entries: entries, paused: paused)
         selection = 0
     }
 

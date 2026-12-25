@@ -161,23 +161,13 @@ import Testing
         #expect(LayoutEngine.grown(r, by: 0.1, room: 0) == r)
     }
 
-    @Test func fitLeavesAWindowInsideAlone() {
-        let content = CGRect(x: 200, y: 40, width: 1000, height: 800)
-        let f = CGRect(x: 300, y: 100, width: 500, height: 400)
-        #expect(LayoutEngine.fit(f, into: content, resizable: true) == f)
+    @Test func aDroppedWindowIsCentredUnderThePointerAtItsOwnSize() {
+        #expect(LayoutEngine.dropped(CGSize(width: 500, height: 400), at: CGPoint(x: 900, y: 600), below: 38)
+                == CGRect(x: 650, y: 400, width: 500, height: 400))
     }
 
-    @Test func fitMovesAWindowOffTheSidebar() {
-        let content = CGRect(x: 200, y: 40, width: 1000, height: 800)
-        let f = CGRect(x: 50, y: 100, width: 500, height: 400)
-        #expect(LayoutEngine.fit(f, into: content, resizable: true) == CGRect(x: 200, y: 100, width: 500, height: 400))
-    }
-
-    @Test func fitShrinksAResizableWindowThatIsTooBig() {
-        let content = CGRect(x: 200, y: 40, width: 1000, height: 800)
-        let f = CGRect(x: 0, y: 0, width: 1400, height: 900)
-        #expect(LayoutEngine.fit(f, into: content, resizable: true) == content)
-        // A fixed-size one keeps its size, pinned to the top-left corner.
-        #expect(LayoutEngine.fit(f, into: content, resizable: false) == CGRect(x: 200, y: 40, width: 1400, height: 900))
+    @Test func aWindowDroppedHighKeepsItsTitleBarBelowTheMenuBar() {
+        #expect(LayoutEngine.dropped(CGSize(width: 500, height: 400), at: CGPoint(x: 100, y: 60), below: 38)
+                == CGRect(x: -150, y: 38, width: 500, height: 400))
     }
 }

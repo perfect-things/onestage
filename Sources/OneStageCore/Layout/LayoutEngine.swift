@@ -68,15 +68,10 @@ public enum LayoutEngine {
         return CGRect(x: x, y: y, width: windowSize.width, height: windowSize.height).integral
     }
 
-    /// `frame` moved, and shrunk if it must be, just enough to lie inside `content`; a frame
-    /// already inside is returned as it is. A fixed-size window keeps its size (pinned to the
-    /// area's top-left corner if it is larger).
-    public static func fit(_ frame: CGRect, into content: CGRect, resizable: Bool) -> CGRect {
-        var size = frame.size
-        if resizable { size = CGSize(width: min(size.width, content.width), height: min(size.height, content.height)) }
-        let x = max(content.minX, min(frame.minX, content.maxX - size.width))
-        let y = max(content.minY, min(frame.minY, content.maxY - size.height))
-        return CGRect(x: x, y: y, width: size.width, height: size.height).integral
+    /// A window of `size` dropped at `point`: centred there, but with its title bar no higher than
+    /// `top` (the menu bar's lower edge), where it couldn't be dragged any more.
+    public static func dropped(_ size: CGSize, at point: CGPoint, below top: CGFloat) -> CGRect {
+        CGRect(x: (point.x - size.width / 2).rounded(), y: max(top, (point.y - size.height / 2).rounded()), width: size.width, height: size.height)
     }
 
     /// Tile frames inside the sidebar, in the sidebar's own coordinate space (origin top-left).

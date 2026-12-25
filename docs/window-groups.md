@@ -59,7 +59,7 @@ Grouping uses a **plain drag** on a tile (decided 2026-12-19, after a first vers
 | The dragged window won't shrink to half | Decided: no split; dropping it replaces whatever is active (one window or a pair), like a click |
 | The active window won't shrink to half | Decided: no split is offered; the dropped picture flies back |
 | Fixed-size window | Centred in its half if it fits, else treated like the two rows above |
-| "Keep maximised" off | Groups are tiled anyway |
+| "Keep maximised" off | Decided 2026-12-25: groups aren't tiled. Both windows keep their size and place; one dragged in opens where it is dropped |
 | Dragging the edge between the two windows | Snaps back to 50/50. An adjustable divider can follow |
 | Sidebar hidden | No way to make groups by dragging |
 | Top or bottom sidebar | Same; the split stays left/right |
@@ -143,5 +143,5 @@ Later: adjustable divider, three or more windows, remembering groups, our own ‚å
 ## Still open
 
 - Tested in the running app with test windows only. Real apps' minimum widths are written to the log when one is dragged.
-- Not tried: top and bottom sidebars, "Keep maximised" off, OneStage's Settings in a pair.
+- Not tried: top and bottom sidebars, OneStage's Settings in a pair.
 - A window dropped from the sidebar is drawn squeezed while it flies into its half.

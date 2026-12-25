@@ -138,9 +138,12 @@ swift test                # unit tests (OneStageCoreTests, Swift Testing)
 - Menu-bar (agent) apps' windows, like Wicher's Settings, can come to the front without their app
   becoming frontmost (the menu bar keeps the previous app). A focus notice from a non-frontmost app
   counts when its focused window is managed and is the topmost layer-0 window on screen.
-  This is the "Keep maximised" setting (Main Window, on by default). Off, it works like
-  eugene-tea/stage-manager: the window keeps its own frame (`knownFrame` follows the user's moves)
-  and is only moved or shrunk into the main area when OneStage places it (`LayoutEngine.fit`).
+- "Keep maximised" (Main Window, on by default; `placesWindows`). Off, OneStage never moves or resizes a window, grouped or
+  not (the user's call): `targetFrame` is the window's own `knownFrame`, and `placeActive`, `reconcile`, `arrange`, `takesHalf`,
+  `placeHidden` and `stay` leave frames alone. The commands that would change them (full size, zoom, move left/right) return an error. Two
+  exceptions, both through `pendingOrigins` (position only, repeated until it holds): a tile dropped in the main area opens
+  centred at the drop, outlined during the drag, and a window dragged into the sidebar goes back to where it was before
+  the drag, or it would reopen under the sidebar. A pair's left and right then follow from where its windows are (`orderPairByPlace`).
 - Window groups (`docs/window-groups.md`): two windows side by side, one sidebar tile. `WindowPairs` is the
   pure model; a pair's tile goes by its left window's ID, so `stripOrder` stays a list of window IDs.
   `activeID` is the focused window, `activeIDs` everything in the main area: use the latter to decide what to put away.
@@ -193,7 +196,8 @@ swift test                # unit tests (OneStageCoreTests, Swift Testing)
   the menu-bar item, `onestage palette`; again closes it). A non-activating panel, like Spotlight, so the window you
   were in keeps the keyboard when it closes; a click elsewhere closes it. Windows then commands with no query, fuzzy
   matched together with one. A command with `defaultTarget == .ask` (Group With…) lists windows to pick, under a
-  heading with a back button, and so does its shortcut. `activate` isn't listed (the palette lists the windows); as "Find
+  heading with a back button, and so does its shortcut. Settings, Pause (reads "Resume" while paused) and Quit are
+  `AppController`'s (`WindowManager.appCommands`) and run before `perform`'s paused check. `activate` isn't listed (the palette lists the windows); as "Find
   Window…" its shortcut opens a list of only the windows. Esc goes back, then closes. The panel's view is clipped to
   its rounded shape, or the square window's corners show.
 - "Manual" order (`Windows/ManualOrder`, pure and tested): the user's own order, kept apart from `stripOrder` and saved in

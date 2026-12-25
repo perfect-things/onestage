@@ -32,17 +32,23 @@ enum PaletteMode: Equatable {
 }
 
 enum PaletteItems {
-    /// The commands the palette offers.
-    static var commands: [CommandSpec] { CommandRegistry.all.filter(\.palette) }
+    /// The commands the palette offers. Pause reads "Resume" while OneStage is paused.
+    static func commands(paused: Bool = false) -> [CommandSpec] {
+        CommandRegistry.all.filter(\.palette).map { spec in
+            var spec = spec
+            if paused, spec.name == "pause" { spec.title = "Resume" }
+            return spec
+        }
+    }
 
     /// The items for `query`: with no query, the windows (the active one last) then the commands; with
     /// one, both kinds by how well they match, best first.
-    static func items(_ query: String, mode: PaletteMode, entries: [WindowEntry]) -> [PaletteItem] {
+    static func items(_ query: String, mode: PaletteMode, entries: [WindowEntry], paused: Bool = false) -> [PaletteItem] {
         let candidates: [PaletteItem]
         switch mode {
         case .root:
             let windows = entries.filter { !$0.active } + entries.filter(\.active)
-            candidates = windows.map(PaletteItem.window) + commands.map(PaletteItem.command)
+            candidates = windows.map(PaletteItem.window) + commands(paused: paused).map(PaletteItem.command)
         case .pick(let spec):
             switch pickable(for: spec, in: entries) {
             case .success(let windows): candidates = windows.map(PaletteItem.window)
