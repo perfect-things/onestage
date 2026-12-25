@@ -33,7 +33,7 @@ final class CommandPalette {
         let panel = self.panel ?? makePanel()
         self.panel = panel
         if let screen = ScreenGeometry.primary {
-            let size = CGSize(width: 620, height: 420)
+            let size = CGSize(width: 760, height: 500)
             let f = screen.visibleFrame
             panel.setFrame(CGRect(x: f.midX - size.width / 2, y: f.maxY - size.height - f.height * 0.18, width: size.width, height: size.height), display: false)
         }
@@ -157,7 +157,14 @@ final class PaletteModel {
 }
 
 struct PaletteView: View {
-    static let cornerRadius: CGFloat = 18
+    static let cornerRadius: CGFloat = 26
+    // Sizes and spacing measured from Raycast's.
+    private static let titleFont = Font.system(size: 14, weight: .medium), detailFont = Font.system(size: 14)
+    private static let iconSize: CGFloat = 24, iconGap: CGFloat = 13, rowHeight: CGFloat = 42
+    /// From the panel's edge to a row's highlight, and from there to its content.
+    private static let rowInset: CGFloat = 9, rowPadding: CGFloat = 9
+    /// The search field and the heading line up with the rows' content.
+    private static let edge = rowInset + rowPadding
     @Bindable var model: PaletteModel
     @FocusState private var searching: Bool
 
@@ -168,15 +175,17 @@ struct PaletteView: View {
                     Button { model.escape() } label: { Image(systemName: "chevron.left") }
                         .buttonStyle(.borderless)
                         .help("Back (Esc)")
-                    Text(heading).font(.headline).lineLimit(1).truncationMode(.middle)
+                    Text(heading).font(Self.titleFont).lineLimit(1).truncationMode(.middle)
                     Spacer()
-                    Text("Esc to go back").font(.caption).foregroundStyle(.secondary)
+                    Text("Esc to go back").font(Self.detailFont).foregroundStyle(.secondary)
                 }
-                .padding(.horizontal, 18)
-                .padding(.top, 12)
+                .padding(.horizontal, Self.edge)
+                .padding(.top, 18)
             }
-            HStack(spacing: 10) {
+            HStack(spacing: Self.iconGap) {
                 Image(systemName: "magnifyingglass")
+                    .font(.system(size: 19))
+                    .frame(width: Self.iconSize, height: Self.iconSize)
                     .foregroundStyle(.secondary)
                 TextField(model.prompt, text: $model.query)
                     .textFieldStyle(.plain)
@@ -187,12 +196,12 @@ struct PaletteView: View {
                     .onKeyPress(.downArrow) { model.move(1); return .handled }
                     .onExitCommand { model.escape() }
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 14)
+            .padding(.horizontal, Self.edge)
+            .padding(.vertical, 22)
             Divider()
             ScrollViewReader { scroller in
                 ScrollView {
-                    LazyVStack(spacing: 2) {
+                    LazyVStack(spacing: 0) {
                         ForEach(Array(model.items.enumerated()), id: \.element.id) { index, item in
                             row(item, selected: index == model.selection)
                                 .id(item.id)
@@ -200,7 +209,7 @@ struct PaletteView: View {
                                 .onTapGesture { model.selection = index; model.runSelection() }
                         }
                     }
-                    .padding(6)
+                    .padding(Self.rowInset)
                 }
                 .onChange(of: model.selection) { _, new in
                     guard model.items.indices.contains(new) else { return }
@@ -217,30 +226,31 @@ struct PaletteView: View {
 
     @ViewBuilder
     private func row(_ item: PaletteItem, selected: Bool) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Self.iconGap) {
             switch item {
             case .window(let e):
                 Group {
                     if let image = model.icon(e.children.first ?? e.id) { Image(nsImage: image).resizable() } else { Image(systemName: "macwindow") }
                 }
-                .frame(width: 22, height: 22)
+                .frame(width: Self.iconSize, height: Self.iconSize)
                 Text(e.title).lineLimit(1)
-                if let app = e.app, app != e.title { Text(app).foregroundStyle(.secondary).lineLimit(1) }
+                if let app = e.app, app != e.title { Text(app).font(Self.detailFont).foregroundStyle(.secondary).lineLimit(1) }
                 Spacer()
-                if e.active { Text("Active").font(.caption).foregroundStyle(.secondary) }
+                if e.active { Text("Active").font(Self.detailFont).foregroundStyle(.secondary) }
             case .command(let c):
-                Image(systemName: "command").frame(width: 22, height: 22).foregroundStyle(.secondary)
+                Image(systemName: "command").font(.system(size: 16)).frame(width: Self.iconSize, height: Self.iconSize).foregroundStyle(.secondary)
                 Text(c.title).lineLimit(1)
                 Spacer()
-                if let combo = model.shortcuts[c.name] { Text(combo.displayString).font(.callout.monospaced()).foregroundStyle(.secondary) }
+                if let combo = model.shortcuts[c.name] { Text(combo.displayString).font(Self.detailFont).foregroundStyle(.secondary) }
             case .note(let text):
-                Image(systemName: "info.circle").frame(width: 22, height: 22).foregroundStyle(.secondary)
+                Image(systemName: "info.circle").frame(width: Self.iconSize, height: Self.iconSize).foregroundStyle(.secondary)
                 Text(text).foregroundStyle(.secondary)
                 Spacer()
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(selected ? Color.accentColor.opacity(0.25) : .clear, in: RoundedRectangle(cornerRadius: 8))
+        .font(Self.titleFont)
+        .padding(.horizontal, Self.rowPadding)
+        .frame(height: Self.rowHeight)
+        .background(selected ? Color.accentColor.opacity(0.25) : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }
